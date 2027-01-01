@@ -46,7 +46,7 @@ rows.push(['AIの強さ', [
 
 const versus = (bots: string[], ai: string): [Side, Side][] => bots
   .flatMap((m) => [near, far].flatMap((me) => [near, far].map((foe): [Side, Side] => [me(m), foe(ai)])))
-const taps = ['tap4', 'tap7', 'tap4c', 'tap7c', 'tap_gate', 'tap_slow', 'tap_nnd', 'tap_poke', 'tap_big', 'tap_dive', 'tap_flee', 'tap_stroll']
+const taps = ['tap4', 'tap7', 'tap4c', 'tap7c', 'tap_gate', 'tap_slow', 'tap_nnd', 'tap_poke', 'tap_big', 'tap_dive', 'tap_flee', 'tap_stroll', 'tap_any', 'tap_both']
 const mash = ['mash_in', 'mash_best', 'mash_mid', 'mash_dodge', 'mash_ai']
 for (const [ai, name] of [['easy', 'よわい'], ['standard', 'ふつう'], ['strong', '手強い']]) {
   rows.push([`指の連打で「${name}」に勝てるか`, versus(taps, ai)])
@@ -79,14 +79,14 @@ if (process.argv.includes('--sweep')) {
 
     // 大技と回避も混ぜた、決まった順番のくり返し。角度は、相手の方向から何度ずらして歩くか
     const loops: [number, string][] = []
-    for (const keys of ['N', 'B', 'DN', 'NND', 'DNNNNN', 'NB', 'NNB', 'NNNNNB', 'BBBBN', 'BDB_']) {
+    for (const keys of ['N', 'B', 'DN', 'NND', 'DNNNNN', 'NB', 'NNB', 'NNNNNB', 'BBBBN', 'BDB_', 'BBN', 'NN_DB', '?', '*']) {
       for (const hz of [1, 2.5, 4, 7]) for (const angle of [0, 20, 40, 90, 180]) {
         BOTS.sweep = (_, seed) => new Tapper(seed, { hz, angle, keys })
         loops.push([series(me('sweep'), foe('standard')).win, `${keys} 1秒に${hz}回 ${angle}度`])
       }
     }
     loops.sort((a, b) => b[0] - a[0])
-    console.log(`\n順番をくり返す打ち方(N 通常技、B 大技、D 回避、_ 休み)${loops.length}通りの上位: ${loops.slice(0, 6).map(([w, how]) => `${pct(w)} ${how}`).join(' / ')}`)
+    console.log(`\n順番をくり返す打ち方(N 通常技、B 大技、D 回避、_ 休み、? どれか、* 技のどちらか)${loops.length}通りの上位: ${loops.slice(0, 6).map(([w, how]) => `${pct(w)} ${how}`).join(' / ')}`)
   }
 }
 for (const [title, pairs] of rows) {

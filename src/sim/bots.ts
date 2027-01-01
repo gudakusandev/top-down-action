@@ -60,7 +60,7 @@ export interface TapStyle {
   from?: number
   /** 歩く向き。相手の方向から何度ずらすか。指定すると circle と forward は効かない */
   angle?: number
-  /** 押す順番。N は通常技、B は大技、D は回避、_ は休み */
+  /** 押す順番。N は通常技、B は大技、D は回避、_ は休み。? は3つのどれか、* は技2つのどちらかを、でたらめに */
   keys?: string
 }
 
@@ -89,7 +89,8 @@ export class Tapper implements Brain {
     const rad = (angle ?? 0) * Math.PI / 180
     const out = angle === undefined ? walk(me, foe, ahead, circle ? this.dir * (forward ? 1 : 1.5) : 0) : walk(me, foe, Math.cos(rad), this.dir * Math.sin(rad))
     if (b.tick >= this.next && this.gaps[0] <= from) {
-      const key = keys[this.count++ % keys.length]
+      const slot = keys[this.count++ % keys.length]
+      const key = slot === '?' ? 'NBD'[Math.floor(this.rng() * 3)] : slot === '*' ? 'NB'[Math.floor(this.rng() * 2)] : slot
       out.normal = key === 'N'
       out.big = key === 'B'
       out.dodge = key === 'D'
@@ -223,6 +224,10 @@ export const BOTS: Record<string, (data: GameData, seed: number) => Brain> = {
   tap_flee: (_, s) => new Tapper(s, { hz: 7, angle: 180, keys: 'BBBBN' }),
   /** 相手を中心に横へ歩きながら、1秒に1回だけ撃つ */
   tap_stroll: (_, s) => new Tapper(s, { hz: 1, angle: 90 }),
+  /** 前へ歩きながら、3つのボタンをでたらめに連打 */
+  tap_any: (_, s) => new Tapper(s, { hz: 6, angle: 0, keys: '?' }),
+  /** 前へ歩きながら、2つの技ボタンをでたらめに連打 */
+  tap_both: (_, s) => new Tapper(s, { hz: 7, angle: 0, keys: '*' }),
   player: (_, s) => new Player(s),
   /** 前へ歩きながら連打 */
   mash_in: (_, s) => new Masher(s, 'in'),

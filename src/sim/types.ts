@@ -92,6 +92,10 @@ export interface AiProfile {
   counter: number
   /** 自分の技が当たったとき、間を置かずに続ける割合 */
   follow: number
+  /** 切り返しの出るタイミングの散らばり。0 はいつも最速 */
+  vary: number
+  /** 大技は、よける割合をこれだけ上乗せする */
+  wary: number
   /** 相手が大技をくり返すたびに、よける割合へ足す量(15秒で忘れる) */
   habit: number
 }
