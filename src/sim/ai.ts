@@ -354,6 +354,14 @@ export class Ai {
     return top
   }
 
+  /** 範囲が足元に固まった後、相手が踏み込む通常技を出すと、外へ抜けてしまうか */
+  private slips(b: Battle, m: Move, foe: Unit, gap: number): boolean {
+    if (m.shape.type !== 'circle' || m.shape.at !== 'target') return false
+    const f = b.form(foe)
+    const n = b.move(f.moves[plainBand(f, gap)].normal)
+    return !!n.dash && Math.min(n.dash.max, gap - n.dash.stopGap) > m.shape.radius + f.radius - 2
+  }
+
   /** いつも同じ拍子で切り返すと読まれるので、ひるまない間に収まる範囲で少し待つ */
   private linger(b: Battle, me: Unit, need: number): boolean {
     const room = b.data.rules.stagger.guardTicks - need - 1
@@ -400,9 +408,9 @@ export class Ai {
       // 範囲が固まってから歩いて外へ出られる相手には、外して隙をさらすだけなので出さない
       const caught = this.sway(me, foe) * m.aimLock < halfWidth(m) + f.radius
       const need = m.windup - m.aimLock
-      const sure = this.back && need < me.staggerGuard && inside(m, push) && caught
+      const sure = this.back && need < me.staggerGuard && inside(m, push) && caught && !this.slips(b, m, foe, gap)
       if (sure && me.energy >= m.cost && this.linger(b, me, need)) return
-      if (me.energy >= m.cost && (sure || (caught || !this.back) && inside(m, 6) && this.rng() < (open ? Math.min(1, this.profile.bigChance * 1.6) : this.profile.bigChance * 0.5))) {
+      if (me.energy >= m.cost && (sure || !this.back && inside(m, 6) && this.rng() < (open ? Math.min(1, this.profile.bigChance * 1.6) : this.profile.bigChance * 0.5))) {
         out.big = true
         this.back = false
         this.nextAttack = b.tick + b.totalTicks(m) + this.wait()

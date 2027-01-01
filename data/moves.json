@@ -57,7 +57,7 @@
   },
   "ray": {
     "name": "細い光線", "kind": "big", "cost": 50, "power": 58,
-    "windup": 46, "active": 8, "recovery": 46, "aimLock": 22,
+    "windup": 46, "active": 8, "recovery": 60, "aimLock": 22,
     "shape": { "type": "line", "inner": 84, "outer": 188, "halfWidth": 7 },
     "stun": 28, "knock": 26, "hitstop": 10, "moveScale": 0.15
   }

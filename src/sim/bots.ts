@@ -60,7 +60,7 @@ export interface TapStyle {
   from?: number
   /** 歩く向き。相手の方向から何度ずらすか。指定すると circle と forward は効かない */
   angle?: number
-  /** 押す順番。N は通常技、B は大技、D は回避、_ は休み。? は3つのどれか、* は技2つのどちらかを、でたらめに */
+  /** 押す順番。N は通常技、B は大技、A はその両方を同時、D は回避、_ は休み。? は3つのどれか、* は技2つのどちらかを、でたらめに */
   keys?: string
 }
 
@@ -91,8 +91,8 @@ export class Tapper implements Brain {
     if (b.tick >= this.next && this.gaps[0] <= from) {
       const slot = keys[this.count++ % keys.length]
       const key = slot === '?' ? 'NBD'[Math.floor(this.rng() * 3)] : slot === '*' ? 'NB'[Math.floor(this.rng() * 2)] : slot
-      out.normal = key === 'N'
-      out.big = key === 'B'
+      out.normal = key === 'N' || key === 'A'
+      out.big = key === 'B' || key === 'A'
       out.dodge = key === 'D'
       this.next = b.tick + (60 / hz) * (0.8 + this.rng() * 0.4)
       if (this.rng() < 0.03) this.dir *= -1
@@ -228,6 +228,11 @@ export const BOTS: Record<string, (data: GameData, seed: number) => Brain> = {
   tap_any: (_, s) => new Tapper(s, { hz: 6, angle: 0, keys: '?' }),
   /** 前へ歩きながら、2つの技ボタンをでたらめに連打 */
   tap_both: (_, s) => new Tapper(s, { hz: 7, angle: 0, keys: '*' }),
+  // 「2発、一拍、回避」「1発、一拍、回避」を一定の速さで。回避で大技をすり抜け続ける
+  tap_beat2: (_, s) => new Tapper(s, { hz: 3.3, angle: 0, keys: 'NN_D' }),
+  tap_beat1: (_, s) => new Tapper(s, { hz: 3.3, angle: 5, keys: 'N_D' }),
+  // 下がりながら、技のボタンを2つとも同時に
+  tap_pair: (_, s) => new Tapper(s, { hz: 9, angle: 155, keys: 'A' }),
   player: (_, s) => new Player(s),
   /** 前へ歩きながら連打 */
   mash_in: (_, s) => new Masher(s, 'in'),

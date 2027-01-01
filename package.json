@@ -9,6 +9,7 @@
     "check": "tsc --noEmit",
     "test": "vitest run",
     "autobattle": "node scripts/autobattle.ts",
+    "hunt": "node scripts/hunt.ts",
     "shots": "node scripts/shots.mjs",
     "touch": "node scripts/touch.mjs"
   },
