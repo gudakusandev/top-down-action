@@ -23,6 +23,11 @@ async function run(device) {
   const at = (x, y, id) => (rotated ? { x: vp.width - y, y: x, id } : { x, y, id })
   const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts })
   const me = () => page.evaluate(() => { const u = game.battle.units[0]; return { x: u.x, z: u.z, act: u.action.type, move: u.action.moveId ?? null, energy: u.energy } })
+  // 待ちは、実時間ではなくゲーム内のコマ数で数える。重い機械でも、同じ条件で確かめられる
+  const wait = async (ms) => {
+    const end = await page.evaluate((n) => game.battle.tick + n, Math.round(ms * 0.06))
+    await page.waitForFunction((t) => game.battle.tick >= t, end, { polling: 16 })
+  }
   const button = (name) => page.evaluate((n) => { const r = document.querySelector(`.btn-${n}`).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } }, name)
   const sx = W * 0.15
   const sy = H * 0.65
@@ -30,10 +35,10 @@ async function run(device) {
     const a = await me()
     await touch('touchStart', [at(sx, sy, 1)])
     await touch('touchMove', [at(sx + dx, sy + dy, 1)])
-    await page.waitForTimeout(260)
+    await wait(260)
     const b = await me()
     await touch('touchEnd', [])
-    await page.waitForTimeout(250) // 惰性が消えてから次を測る
+    await wait(250) // 惰性が消えてから次を測る
     const mx = b.x - a.x
     const mz = b.z - a.z
     check(`${device} 指を${label}へ → 体も${label}へ`, Math.sign(Math.round(mx / 4)) === Math.sign(dx) && Math.sign(Math.round(mz / 4)) === Math.sign(dy), { mx, mz })
@@ -43,24 +48,24 @@ async function run(device) {
   await touch('touchStart', [at(sx, sy, 1)])
   await touch('touchMove', [at(sx, sy - 40, 1)])
   await touch('touchStart', [at(sx, sy - 40, 1), { ...n, id: 2 }])
-  await page.waitForTimeout(60)
+  await wait(60)
   const m = await me()
   check(`${device} 動きながら通常技`, m.act === 'move', m)
   // touchEnd に渡すのは「離す指」。左手は触れたまま
   await touch('touchEnd', [{ ...n, id: 2 }])
-  await page.waitForTimeout(800)
+  await wait(800)
   const z0 = (await me()).z
-  await page.waitForTimeout(150)
+  await wait(150)
   check(`${device} 技の後も、左手の移動が続く`, (await me()).z < z0 - 3, [z0, (await me()).z])
   const d = await button('dodge')
   await touch('touchStart', [at(sx, sy - 40, 1), { ...d, id: 3 }])
-  await page.waitForTimeout(60)
+  await wait(60)
   const g = await me()
   check(`${device} 動きながら回避`, g.act === 'dodge', g)
   await touch('touchEnd', [])
-  await page.waitForTimeout(500)
+  await wait(500)
   const p0 = await me()
-  await page.waitForTimeout(150)
+  await wait(150)
   check(`${device} 指を離すと止まる`, Math.hypot(p0.x - (await me()).x, p0.z - (await me()).z) < 0.5)
   await ctx.close()
 }

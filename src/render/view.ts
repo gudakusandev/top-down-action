@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import type { Battle } from '../sim/battle.ts'
 import type { Band, GameData, Move, SimEvent, Unit } from '../sim/types.ts'
 import { BANDS } from '../sim/types.ts'
-import { gapRange } from '../sim/data.ts'
+import { gapRange, trueReach } from '../sim/data.ts'
 import { clamp, lerp } from '../sim/math.ts'
 import { COLORS, color, groundMaterial, lineMat, overlay } from './materials.ts'
 import { Body } from './body.ts'
@@ -16,6 +16,13 @@ const DANGER = color(COLORS.danger)
 const DUST = color(COLORS.ground[7])
 /** 射程の線を引く広がり(片側) */
 const FAN = 0.62
+/** 大技の届く印の広がり(片側) */
+const MARK = 0.3
+/** 危険色の濃さ [固まる前の範囲, 満ちた分, 固まった後の範囲, 満ちた分]。自分の大技は薄くし、濃い赤=相手の攻撃にする */
+const DANGER_OWN = [0.1, 0.18, 0.16, 0.26]
+const DANGER_FOE = [0.36, 0.54, 0.46, 0.64]
+/** 見切ったときに、足元の輪が広がる時間(秒) */
+const JUST_TIME = 0.36
 /** 右下のボタンに相手が隠れにくいように、戦いを少し左へ寄せる(画素) */
 const BUTTON_SIDE = 12
 
@@ -31,6 +38,9 @@ class UnitView {
   dangerFill: Strip
   dangerEdge: Edge
   swing: Strip
+  bigMark: Strip
+  just: Strip
+  justLife = 0
   swingLife = 0
   swingFull = 1
   energy = 1
@@ -45,7 +55,9 @@ class UnitView {
     this.dangerFill = new Strip(overlay(DANGER, 0.5), 7)
     this.dangerEdge = new Edge(lineMat(DANGER), 8)
     this.swing = new Strip(overlay(TEXT, 0.8), 9)
-    scene.add(body.group, this.ringBack.mesh, this.ring.mesh, this.ringThrough.mesh, this.zone.mesh, this.danger.mesh, this.dangerFill.mesh, this.dangerEdge.line, this.swing.mesh)
+    this.bigMark = new Strip(overlay(team, 1), 4)
+    this.just = new Strip(overlay(TEXT, 1), 11)
+    scene.add(this.bigMark.mesh, this.just.mesh, body.group, this.ringBack.mesh, this.ring.mesh, this.ringThrough.mesh, this.zone.mesh, this.danger.mesh, this.dangerFill.mesh, this.dangerEdge.line, this.swing.mesh)
     for (let i = 0; i < 3; i++) {
       const pts: THREE.Vector3[] = []
       for (let k = 0; k <= 40; k++) { const a = -FAN + (k / 40) * FAN * 2; pts.push(new THREE.Vector3(Math.cos(a), 0, Math.sin(a))) }
@@ -170,7 +182,7 @@ export class View {
         // 通常技は外側の刃先だけを光らせ、相手の体を塗りつぶさない
         v.swing.set(pairs, m.kind === 'big' || m.shape.type === 'line' ? 0 : 0.68)
         v.swingLife = v.swingFull = (m.active + (m.kind === 'big' ? 10 : 5)) / 60
-        v.swing.mesh.material.color.copy(m.kind === 'big' ? DANGER : TEXT)
+        v.swing.mesh.material.color.copy(m.kind === 'big' ? DANGER : u.team === b.units[this.selfId].team ? ALLY : ENEMY)
         if (m.kind === 'big') this.bigRelease(u, m, pairs)
       } else if (e.type === 'hit') {
         const big = b.move(e.moveId).kind === 'big'
@@ -181,6 +193,14 @@ export class View {
       } else if (e.type === 'dodge') {
         const u = b.units[e.unit]
         this.particles.burst(u.x, 2, u.z, -(u.action.type === 'dodge' ? u.action.dx : 0), -(u.action.type === 'dodge' ? u.action.dz : 0), 7, 60, 3, DUST)
+      } else if (e.type === 'evade' && e.just) {
+        const u = b.units[e.unit]
+        this.units[e.unit].justLife = JUST_TIME
+        for (let i = 0; i < 14; i++) {
+          const a = (i / 14) * Math.PI * 2
+          const r = b.form(u).radius + 4
+          this.particles.add(u.x + Math.cos(a) * r, 3, u.z + Math.sin(a) * r, Math.cos(a) * 70, 40, Math.sin(a) * 70, 0.34, 3, TEXT)
+        }
       } else if (e.type === 'band') this.units[e.unit].bandGlow = 1
     }
   }
@@ -314,12 +334,23 @@ export class View {
       l.scale.setScalar(edgeOf(band))
       l.material.opacity = now ? (u.outOfRange ? 0.55 : 1) : ours ? 0.3 : 0.2
     })
+    // 大技が本当に届く所の、短い太い印。撃てる気力があるときだけ、自分の分を出す
+    const bigId = form.moves[u.band].big
+    const big = bigId ? b.move(bigId) : null
+    v.bigMark.mesh.visible = show && ours && t !== undefined && big !== null && u.energy >= big.cost
+    if (big && v.bigMark.mesh.visible) {
+      const r = Math.min(form.radius + trueReach(big, form.radius, b.form(t).radius), edgeOf(u.band))
+      v.bigMark.set(arcPairs(x, z, r - 1.5, r + 1.5, dir - MARK, dir + MARK, 12))
+      v.bigMark.mesh.material.opacity = b.bigReaches(u) ? 1 : 0.45
+    }
     const i = BANDS.indexOf(u.band)
     // 面を塗るのは自分だけ。相手の側は線だけにして、地面をうるさくしない
     v.zone.mesh.visible = show && ours && !u.outOfRange
+    // 相手が大技を構えている間は、自分の面を消えかけまで薄くして、赤を目立たせる
+    const threatened = b.units.some((o) => o.team !== u.team && o.action.type === 'move' && b.move(o.action.moveId).kind === 'big' && o.action.t <= b.move(o.action.moveId).windup)
     if (v.zone.mesh.visible) {
       v.zone.set(arcPairs(x, z, i === 0 ? form.radius + 6 : edgeOf(BANDS[i - 1]), edgeOf(u.band), dir - FAN, dir + FAN, 32))
-      v.zone.mesh.material.opacity = 0.11 + v.bandGlow * 0.16
+      v.zone.mesh.material.opacity = threatened ? 0.03 : 0.11 + v.bandGlow * 0.16
     }
 
     // 危険色:大技の予備動作から、当たり終わるまで
@@ -330,15 +361,31 @@ export class View {
     if (warn && a.type === 'move' && m) {
       const pairs = shapePairs(m.shape, b.strikePose(u))
       v.danger.set(pairs)
-      v.dangerFill.set(pairs, 0, clamp(a.t / m.windup, 0.02, 1))
+      // 当たる少し前に満ちる。満ちた瞬間に回避を押せば、見切りが間に合う
+      const fill = a.t / Math.max(1, m.windup - b.data.rules.dodge.just.ticks)
+      v.dangerFill.set(pairs, 0, clamp(fill, 0.02, 1))
       v.dangerEdge.set(pairs)
-      v.danger.mesh.material.opacity = a.aimed ? 0.42 : 0.24
-      v.dangerFill.mesh.material.opacity = a.aimed ? 0.6 : 0.4
+      const [base0, fill0, base1, fill1] = ours ? DANGER_OWN : DANGER_FOE
+      v.danger.mesh.material.opacity = a.aimed ? base1 : base0
+      v.dangerFill.mesh.material.opacity = a.aimed ? fill1 : fill0
+      v.dangerEdge.line.material.color.copy(fill >= 1 && a.t <= m.windup && !ours ? TEXT : DANGER)
+    }
+
+    v.justLife = Math.max(0, v.justLife - dt)
+    v.just.mesh.visible = v.justLife > 0
+    if (v.just.mesh.visible) {
+      const q = 1 - v.justLife / JUST_TIME
+      const r = form.radius + 6 + 20 * (1 - (1 - q) ** 2)
+      v.just.set(arcPairs(x, z, r, r + 4 * (1 - q) + 1, 0, Math.PI * 2, 48))
+      v.just.mesh.material.opacity = q < 0.5 ? 1 : 0.55
     }
 
     v.swingLife -= dt
     v.swing.mesh.visible = v.swingLife > 0
-    if (v.swingLife > 0) v.swing.mesh.material.opacity = clamp(v.swingLife / v.swingFull, 0, 1) > 0.5 ? 0.75 : 0.35
+    if (v.swingLife > 0) {
+      const thin = ours && v.swing.mesh.material.color.equals(DANGER) ? 0.5 : 1
+      v.swing.mesh.material.opacity = (v.swingLife / v.swingFull > 0.5 ? 0.75 : 0.35) * thin
+    }
   }
 
   private updateShots(b: Battle, team: number, alpha: number): void {

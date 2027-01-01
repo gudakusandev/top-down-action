@@ -4,6 +4,9 @@ import { checkData, loadData } from '../sim/data.ts'
 import text from '../../data/text.json' with { type: 'json' }
 
 interface Row { path: string; label: string; step: number; min: number; max: number }
+/** あり・なしで切り替える行 */
+interface Toggle { path: string; label: string }
+type Value = number | boolean
 type Node = Record<string, unknown>
 
 const KEY = 'yomori.tuning.1'
@@ -14,9 +17,12 @@ function at(data: GameData, path: string): { node: Node; key: string } {
   while (p.length > 1) node = node[p.shift()!] as Node
   return { node, key: p[0] }
 }
-const read = (d: GameData, path: string): number => { const { node, key } = at(d, path); return node[key] as number }
+const read = (d: GameData, path: string): Value => { const { node, key } = at(d, path); return node[key] as Value }
 
-const COMMON: Row[] = [
+const COMMON: (Row | Toggle)[] = [
+  { path: 'rules.dodge.just.on', label: '見切り(引きつけた回避で気力が戻る)' },
+  { path: 'rules.dodge.just.ticks', label: '見切りになる長さ(1/60秒)', step: 1, min: 1, max: 10 },
+  { path: 'rules.dodge.just.energy', label: '見切りで戻る気力', step: 2, min: 0, max: 60 },
   { path: 'rules.backpedal', label: '後ろ歩きの速さ(倍)', step: 0.05, min: 0.2, max: 1 },
   { path: 'rules.accel', label: '動き出しの鋭さ', step: 100, min: 200, max: 3000 },
   { path: 'rules.bandMargin', label: '距離の境目の余裕', step: 1, min: 0, max: 20 },
@@ -57,7 +63,7 @@ function moveRows(id: string, m: Move): Row[] {
 
 /** 遊びながら値を変える画面。変えた値だけを書き出して、Claude に渡せる */
 export class Tuning {
-  changed: Record<string, number> = {}
+  changed: Record<string, Value> = {}
   onClose: () => void = () => {}
   private data: GameData
   private base = loadData()
@@ -67,11 +73,11 @@ export class Tuning {
   constructor(el: HTMLElement, data: GameData) {
     this.el = el
     this.data = data
-    try { this.changed = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, number> } catch { /* 保存が使えない環境 */ }
+    try { this.changed = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, Value> } catch { /* 保存が使えない環境 */ }
     for (const [path, v] of Object.entries(this.changed)) {
       try {
         const { node, key } = at(data, path)
-        if (typeof node[key] === 'number' && Number.isFinite(v)) node[key] = v
+        if (typeof node[key] === typeof v && (typeof v === 'boolean' || Number.isFinite(v))) node[key] = v
         else delete this.changed[path]
       } catch { delete this.changed[path] }
     }
@@ -82,7 +88,7 @@ export class Tuning {
 
   open(): void { this.el.hidden = false; this.draw() }
 
-  private set(path: string, v: number): void {
+  private set(path: string, v: Value): void {
     const { node, key } = at(this.data, path)
     node[key] = v
     if (v === read(this.base, path)) delete this.changed[path]
@@ -95,10 +101,10 @@ export class Tuning {
     return JSON.stringify(Object.fromEntries(Object.entries(this.changed).map(([p, v]) => [p, { 前: read(this.base, p), 後: v }])), null, 1)
   }
 
-  private rows(): { title: string; rows: Row[] }[] {
+  private rows(): { title: string; rows: (Row | Toggle)[] }[] {
     if (this.tab === 'common') return [{ title: '', rows: COMMON }]
     const f = this.data.forms[this.tab]
-    const out = [{ title: '体', rows: formRows(this.tab, f) }]
+    const out: { title: string; rows: (Row | Toggle)[] }[] = [{ title: '体', rows: formRows(this.tab, f) }]
     for (const b of BANDS) {
       for (const id of [f.moves[b].normal, f.moves[b].big]) {
         if (!id) continue
@@ -126,11 +132,15 @@ export class Tuning {
     this.el.querySelector('.rows')!.scrollTop = scroll
   }
 
-  private row(r: Row): string {
+  private row(r: Row | Toggle): string {
     const v = read(this.data, r.path)
     const b = read(this.base, r.path)
+    if (!('step' in r)) {
+      return `<div class="row switch${v !== b ? ' changed' : ''}"><span>${r.label}</span>
+        <button data-path="${r.path}" data-to="1" class="${v ? 'on' : ''}">${text.tuning.on}</button><button data-path="${r.path}" data-to="0" class="${v ? '' : 'on'}">${text.tuning.off}</button></div>`
+    }
     return `<div class="row${v !== b ? ' changed' : ''}"><span>${r.label}</span>
-      <button data-path="${r.path}" data-dir="-1" aria-label="${r.label}を減らす">−</button><output>${+v.toFixed(2)}${v !== b ? `<small>元 ${b}</small>` : ''}</output>
+      <button data-path="${r.path}" data-dir="-1" aria-label="${r.label}を減らす">−</button><output>${+Number(v).toFixed(2)}${v !== b ? `<small>元 ${b}</small>` : ''}</output>
       <button data-path="${r.path}" data-dir="1" aria-label="${r.label}を増やす">+</button></div>`
   }
 
@@ -141,8 +151,8 @@ export class Tuning {
     if (d.tab) { this.tab = d.tab; this.draw(); return }
     if (d.path) {
       const r = this.rows().flatMap((g) => g.rows).find((x) => x.path === d.path)!
-      const v = Math.min(r.max, Math.max(r.min, read(this.data, r.path) + r.step * Number(d.dir)))
-      this.set(r.path, +v.toFixed(3))
+      if ('step' in r) this.set(r.path, +Math.min(r.max, Math.max(r.min, Number(read(this.data, r.path)) + r.step * Number(d.dir))).toFixed(3))
+      else this.set(r.path, d.to === '1')
       this.draw(true)
       return
     }

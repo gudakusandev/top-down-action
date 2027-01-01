@@ -10,6 +10,6 @@
   "backpedal": 0.55,
   "energy": { "max": 100, "start": 100, "minMult": 0.8, "maxMult": 1.25 },
   "stagger": { "guardTicks": 26, "knockDecay": 0.8 },
-  "dodge": { "cost": 18, "ticks": 13, "invuln": 10, "recovery": 4, "distance": 66 },
+  "dodge": { "cost": 18, "ticks": 13, "invuln": 10, "recovery": 4, "distance": 66, "just": { "on": true, "ticks": 8, "energy": 18 } },
   "maxTicks": 5400
 }

@@ -5,7 +5,7 @@ import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 const { chromium, devices } = createRequire(import.meta.url)('playwright')
 const out = resolve(process.argv[2] ?? 'shots/tmp')
-const all = ['near', 'far', 'big_slam', 'big_pillar', 'big_ray', 'ray_fire', 'apart']
+const all = ['near', 'far', 'big_slam', 'big_pillar', 'big_ray', 'ray_fire', 'apart', 'own_big', 'both_big', 'swings', 'big_short', 'just', 'low']
 const names = process.argv.length > 3 ? process.argv.slice(3) : all
 mkdirSync(out, { recursive: true })
 const browser = await chromium.launch()

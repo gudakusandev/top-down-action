@@ -94,7 +94,11 @@ export class Edge {
       this.pos[k] = ix
       this.pos[k + 2] = iz
     }
+    // 円は外側の1周だけ。中心へ戻る線を引かない
+    const [, , fx, fz] = pairs[0]
+    const [, , lx, lz] = pairs[n - 1]
+    const round = Math.hypot(fx - lx, fz - lz) < 0.01
     this.attr.needsUpdate = true
-    this.line.geometry.setDrawRange(0, n * 2)
+    this.line.geometry.setDrawRange(0, round ? n : n * 2)
   }
 }

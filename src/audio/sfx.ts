@@ -96,6 +96,13 @@ export class Sfx {
   }
   dodge(pan: number): void { if (this.ready('dodge', 0.05)) this.noise(400, 1500, 0.9, 0.16, 0.26, pan, 0, 0.03) }
   evade(pan: number): void { if (this.ready('evade', 0.12)) this.tone('sine', 900, 1500, 0.12, 0.2, pan) }
+  /** 見切り。ふつうの回避と聞き分けられるよう、高い音を2つ重ねて鳴らす */
+  just(pan: number): void {
+    if (!this.ready('just', 0.12)) return
+    this.tone('triangle', 1320, 1320, 0.1, 0.3, pan)
+    this.tone('triangle', 1980, 1980, 0.26, 0.3, pan, 0.06)
+    this.noise(5200, 7000, 2, 0.08, 0.16, pan)
+  }
   denied(): void {
     if (!this.ready('denied', 0.08)) return
     this.tone('square', 150, 130, 0.06, 0.16)

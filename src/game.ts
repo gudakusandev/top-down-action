@@ -137,7 +137,7 @@ export class Game {
       }
       case 'hit': this.sfx.hit(pan(e.to), b.move(e.moveId).kind === 'big'); break
       case 'dodge': this.sfx.dodge(pan(e.unit)); break
-      case 'evade': this.sfx.evade(pan(e.unit)); break
+      case 'evade': if (e.just) this.sfx.just(pan(e.unit)); else this.sfx.evade(pan(e.unit)); break
       case 'denied': if (e.unit === 0) this.sfx.denied(); break
       case 'band': if (e.unit === 0) this.sfx.band(); break
       case 'lock': if (e.unit === 0) this.sfx.lock(); break

@@ -26,6 +26,12 @@ export function gapRange(move: Move, selfRadius: number): { min: number; max: nu
   }
 }
 
+/** 動かない相手に、実際に当たるいちばん遠い距離。画面に描く用。狙う位置に円を出す技は、円の広さと相手の体の分だけ外にも届く */
+export function trueReach(move: Move, selfRadius: number, targetRadius: number): number {
+  const s = move.shape
+  return gapRange(move, selfRadius).max + (s.type === 'circle' && s.at === 'target' ? s.radius + targetRadius : 0)
+}
+
 /** その型の技のうち、いちばん遠くまで届く距離 */
 export function longestReach(data: GameData, form: Form): number {
   let best = 0

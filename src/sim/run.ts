@@ -1,8 +1,11 @@
 import type { GameData } from './types.ts'
 import { Ai } from './ai.ts'
+import { BOTS, type Brain } from './bots.ts'
 import { duel } from './battle.ts'
 
+/** ai: data/ai.json の名前か、bots.ts の名前 */
 export interface Side { form: string; ai: string }
+const brain = (data: GameData, name: string, seed: number): Brain => BOTS[name]?.(data, seed) ?? new Ai(data.ai[name], seed)
 export interface DuelResult {
   /** 0: 左の勝ち / 1: 右の勝ち / null: 引き分け */
   winner: 0 | 1 | null
@@ -17,7 +20,7 @@ export interface DuelResult {
 /** 表示なしでAI同士を戦わせる。時間切れは引き分け */
 export function runDuel(data: GameData, a: Side, b: Side, seed: number): DuelResult {
   const battle = duel(data, a.form, b.form)
-  const ais = [new Ai(data.ai[a.ai], seed * 2 + 1), new Ai(data.ai[b.ai], seed * 2 + 2)]
+  const ais = [brain(data, a.ai, seed * 2 + 1), brain(data, b.ai, seed * 2 + 2)]
   let idle = 0
   while (!battle.over && battle.tick < data.rules.maxTicks) {
     battle.step(battle.units.map((u, i) => ais[i].think(battle, u)))

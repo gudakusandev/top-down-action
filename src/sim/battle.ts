@@ -1,6 +1,6 @@
 import type { Action, Band, Form, GameData, HitRecord, Input, Move, Shot, SimEvent, Unit } from './types.ts'
 import { NO_INPUT } from './types.ts'
-import { gapRange, longestReach, nextBand, plainBand } from './data.ts'
+import { gapRange, longestReach, nextBand, plainBand, trueReach } from './data.ts'
 import { angleDiff, clamp, lerp } from './math.ts'
 import { type Pose, shapeHits } from './shapes.ts'
 
@@ -29,7 +29,7 @@ export class Battle {
         id: i, team: e.team, formId: e.formId,
         x: e.x, z: e.z, px: e.x, pz: e.z, vx: 0, vz: 0, kx: 0, kz: 0,
         facing: 0, pfacing: 0,
-        hp: form.stats.hp, energy: data.rules.energy.max * data.rules.energy.start,
+        hp: form.stats.hp, energy: data.rules.energy.start,
         targetId: -1, band: 'far', outOfRange: false,
         action: { type: 'idle' }, freeze: 0, staggerGuard: 0, buffer: null, engaged: false,
       })
@@ -286,7 +286,7 @@ export class Battle {
       let dz = input.mz
       let len = Math.hypot(dx, dz)
       if (len < 0.15) { dx = -Math.cos(u.facing); dz = -Math.sin(u.facing); len = 1 }
-      u.action = { type: 'dodge', t: 0, dx: dx / len, dz: dz / len }
+      u.action = { type: 'dodge', t: 0, dx: dx / len, dz: dz / len, x0: u.x, z0: u.z, just: false }
       this.events.push({ type: 'dodge', unit: u.id })
       return
     }
@@ -316,6 +316,28 @@ export class Battle {
     return u.action.type === 'dodge' && u.action.t <= this.data.rules.dodge.invuln
   }
 
+  /**
+   * 見切り。避けなければ当たっていた攻撃を、回避の出だしですり抜けたら、気力が戻る。
+   * 動いた先ではなく、回避を始めた場所で見る。早めに外へ逃げた回避と、引きつけた回避を分けるため。
+   * 1回の回避につき1度だけ。飛ぶ技は対象にしない(待つだけで得をしてしまう)
+   */
+  private readsAttack(u: Unit, m: Move, pose: Pose): boolean {
+    const j = this.data.rules.dodge.just
+    const a = u.action
+    if (!j.on || a.type !== 'dodge' || a.just || a.t > j.ticks || !this.invulnerable(u)) return false
+    if (!shapeHits(m, pose, a.x0, a.z0, this.form(u).radius)) return false
+    a.just = true
+    u.energy = Math.min(this.data.rules.energy.max, u.energy + j.energy)
+    return true
+  }
+
+  /** いまの距離で出る大技が、ロック中の相手に届くか。届かないときは、画面のボタンを暗くする */
+  bigReaches(u: Unit): boolean {
+    const t = this.target(u)
+    const id = this.currentMoves(u).big
+    return t !== null && id !== null && this.gap(u, t) <= trueReach(this.move(id), this.form(u).radius, this.form(t).radius)
+  }
+
   /** 大技が、もう止められない段階に入っているか */
   committed(u: Unit): boolean {
     const a = u.action
@@ -337,9 +359,14 @@ export class Battle {
         // 通常技は敵だけ、大技は味方同士でも当たる(設計書2章 群れとの戦い)
         if (o === u || o.hp <= 0 || a.hit.includes(o.id)) continue
         if (o.team === u.team && m.kind !== 'big') continue
+        if (o.team !== u.team && this.readsAttack(o, m, pose)) {
+          a.hit.push(o.id)
+          this.events.push({ type: 'evade', unit: o.id, just: true })
+          continue
+        }
         if (!shapeHits(m, pose, o.x, o.z, this.form(o).radius)) continue
         a.hit.push(o.id)
-        if (this.invulnerable(o)) { this.events.push({ type: 'evade', unit: o.id }); continue }
+        if (this.invulnerable(o)) { this.events.push({ type: 'evade', unit: o.id, just: false }); continue }
         const cx = m.shape.type === 'circle' ? (m.shape.at === 'target' ? a.aimX : u.x) : u.x
         const cz = m.shape.type === 'circle' ? (m.shape.at === 'target' ? a.aimZ : u.z) : u.z
         let dx = o.x - cx
@@ -367,7 +394,7 @@ export class Battle {
         const rz = o.z - s.pz
         const f = clamp(rx * s.dx + rz * s.dz, 0, d)
         if (Math.hypot(rx - s.dx * f, rz - s.dz * f) > m.shape.radius + this.form(o).radius) continue
-        if (this.invulnerable(o)) { if (s.age % 4 === 1) this.events.push({ type: 'evade', unit: o.id }); continue }
+        if (this.invulnerable(o)) { if (s.age % 4 === 1) this.events.push({ type: 'evade', unit: o.id, just: false }); continue }
         found.push({ from: this.units[s.ownerId], to: o, moveId: s.moveId, mult: s.mult, dx: s.dx, dz: s.dz, direct: false })
         s.left = 0
         break

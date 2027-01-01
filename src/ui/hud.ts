@@ -8,6 +8,9 @@ const $ = (root: ParentNode, sel: string): HTMLElement => root.querySelector(sel
 
 interface Panel { name: HTMLElement; hp: HTMLElement; lag: HTMLElement; energy: HTMLElement; bands: HTMLElement[]; lagValue: number }
 
+/** 体力の棒を、明るいままにしておく残り(割合) */
+const LOW_HP = 0.3
+
 /** 体力と気力の棒、ボタンの文字。いま出る技は、押すボタンそのものに書く */
 export class Hud {
   private self: Panel
@@ -57,6 +60,8 @@ export class Hud {
     const hp = u.hp / b.form(u).stats.hp
     p.lagValue = Math.max(hp, p.lagValue - dt * 0.55)
     this.put(p.hp, hp.toFixed(3), (v) => { p.hp.style.transform = `scaleX(${v})` })
+    // ふだんは暗く、減っている間と残りが少ないときだけ元の明るさにする。見たいときに目に入るように
+    this.put(p.hp.parentElement!, String(p.lagValue > hp + 0.004 || hp < LOW_HP), (v) => p.hp.parentElement!.classList.toggle('live', v === 'true'))
     this.put(p.lag, p.lagValue.toFixed(3), (v) => { p.lag.style.transform = `scaleX(${v})` })
     this.put(p.energy, (u.energy / b.data.rules.energy.max).toFixed(3), (v) => { p.energy.style.transform = `scaleX(${v})` })
     this.put(p.energy.parentElement!, String(u.engaged), (v) => p.energy.parentElement!.classList.toggle('stopped', v === 'false'))
@@ -73,7 +78,7 @@ export class Hud {
     if (!now.big) this.button('big', text.buttons.noBig, 'none', 0)
     else {
       const m = b.move(now.big)
-      this.button('big', m.name, u.energy >= m.cost ? '' : 'low', u.energy / m.cost)
+      this.button('big', m.name, u.energy < m.cost ? 'low' : b.bigReaches(u) ? '' : 'short', u.energy / m.cost)
     }
     const cost = b.data.rules.dodge.cost
     // 相手が1体のときは、狙いを替えても変わらないので薄くする。位置と意味は変えない
@@ -100,6 +105,7 @@ export class Hud {
       }
       el.classList.toggle('none', state === 'none')
       el.classList.toggle('low', state === 'low')
+      el.classList.toggle('short', state === 'short')
       el.style.setProperty('--c', `${c * 360}deg`)
     })
   }

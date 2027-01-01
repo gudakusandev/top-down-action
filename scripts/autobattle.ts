@@ -2,7 +2,7 @@
 import { checkData, loadData } from '../src/sim/data.ts'
 import { type Side, runDuel } from '../src/sim/run.ts'
 
-const N = Number(process.argv[2] ?? 400)
+const N = Number(process.argv.slice(2).find((v) => /^\d+$/.test(v)) ?? 400)
 const data = loadData()
 const problems = checkData(data)
 if (problems.length) { console.error(problems.join('\n')); process.exit(1) }
@@ -42,6 +42,13 @@ rows.push(['満タンまで逃げて溜め、大技だけ狙う(charger)', [
 rows.push(['AIの強さ', [
   [near('strong'), near('standard')], [far('strong'), far('standard')], [near('standard'), near('easy')], [far('standard'), far('easy')],
 ]])
+
+const mash = (ai: string): [Side, Side][] => ['mash_in', 'mash_best', 'mash_mid', 'mash_dodge', 'mash_ai']
+  .flatMap((m) => [near, far].flatMap((me) => [near, far].map((foe): [Side, Side] => [me(m), foe(ai)])))
+rows.push(['通常技の連打だけで「ふつう」に勝てるか', mash('standard')])
+rows.push(['通常技の連打だけで「手強い」に勝てるか', mash('strong')])
+const only = process.argv.find((v) => v.startsWith('--only='))?.slice(7)
+if (only) rows.splice(0, rows.length, ...rows.filter(([t]) => t.includes(only)))
 
 const t0 = performance.now()
 for (const [title, pairs] of rows) {

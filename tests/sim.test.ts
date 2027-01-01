@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Battle, duel } from '../src/sim/battle.ts'
-import { checkData, gapRange, loadData, longestReach, nextBand } from '../src/sim/data.ts'
+import { checkData, gapRange, loadData, longestReach, nextBand, trueReach } from '../src/sim/data.ts'
 import { distToShape } from '../src/sim/shapes.ts'
 import { Ai } from '../src/sim/ai.ts'
 import { type Input, NO_INPUT } from '../src/sim/types.ts'
@@ -163,6 +163,122 @@ describe('当たり判定', () => {
     expect(distToShape(shape, pose, 30, 0)).toBe(0)
     expect(distToShape(shape, pose, 60, 0)).toBeCloseTo(10)
     expect(distToShape(shape, pose, 0, 30)).toBeCloseTo(30 * Math.SQRT1_2)
+  })
+})
+
+describe('見切り', () => {
+  const COST = loadData().rules.dodge.cost
+  /** 近距離型どうし。id の側が相手の大技を受け、命中の lead コマ前に回避を押す。戻った気力と、見切りの回数を返す */
+  function read(lead: number, o: { on?: boolean; id?: 0 | 1; gap?: number; dir?: Partial<Input>; ticks?: number } = {}) {
+    const d = loadData()
+    d.rules.dodge.just.on = o.on ?? true
+    d.rules.dodge.just.ticks = o.ticks ?? d.rules.dodge.just.ticks
+    for (const f of Object.values(d.forms)) f.stats.regen = 0
+    const b = duel(d, 'test_near', 'test_near')
+    place(b, o.gap ?? 20)
+    const me = o.id ?? 1
+    const both = (attacker: Partial<Input>, mine: Partial<Input>): Input[] => (me === 1 ? [press(attacker), press(mine)] : [press(mine), press(attacker)])
+    b.step([])
+    b.units[me].energy = 60
+    b.units[1 - me].band = 'near' // 叩き割りを、届かない所からも出させる
+    b.step(both({ big: true }, {}))
+    const m = d.moves.slam
+    let reads = 0
+    let at = 0
+    for (let t = 1; t < m.windup + m.active + 10; t++) {
+      b.step(both({}, t === m.windup - lead ? { dodge: true, ...(o.dir ?? { mz: 1 }) } : {}))
+      const n = b.events.filter((e) => e.type === 'evade' && e.unit === me && e.just).length
+      const a = b.units[me].action
+      if (n && a.type === 'dodge') at = a.t
+      reads += n
+    }
+    return { reads, at, energy: b.units[me].energy, hp: b.units[me].hp, full: d.forms.test_near.stats.hp }
+  }
+  it('引きつけて避けると、気力が1度だけ戻る', () => {
+    const r = read(3)
+    expect(r.reads).toBe(1)
+    expect(r.energy).toBe(60 - COST + loadData().rules.dodge.just.energy)
+    expect(r.hp).toBe(r.full)
+  })
+  it('見切りになる長さを1コマでも過ぎた回避では、当たらなくても戻らない', () => {
+    // 前へ転がり、無敵のまま攻撃の中に居続ける。長さだけを変えて、境目を見る
+    const tries = (ticks: number) => Array.from({ length: 12 }, (_, lead) => read(lead, { ticks, dir: { mx: -1 } }))
+    for (const ticks of [3, 5, 8]) expect(Math.max(...tries(ticks).map((r) => r.at))).toBe(ticks)
+    const all = tries(8)
+    const late = all[all.map((r) => r.reads > 0).lastIndexOf(true) + 1]
+    expect([late.reads, late.energy, late.hp]).toEqual([0, 60 - COST, late.full])
+  })
+  it('動いた先ではなく、回避を始めた場所で決まる', () => {
+    expect(read(7).reads).toBe(1) // 当たる場所から、横の外へ
+    expect(read(5, { gap: 48, dir: { mx: -1 } }).reads).toBe(0) // 当たらない場所から、中へ
+  })
+  it('避けなくても当たらない場所からの回避では戻らない', () => expect(read(3, { gap: 48 }).reads).toBe(0))
+  it('切ると、ただの回避になる', () => {
+    const r = read(3, { on: false })
+    expect([r.reads, r.energy, r.hp]).toEqual([0, 60 - COST, r.full])
+  })
+  it('左右どちらの側でも同じ', () => expect(read(3, { id: 0 })).toEqual(read(3, { id: 1 })))
+  it('味方の大技では戻らない', () => {
+    const d = loadData()
+    const b = new Battle(d, [
+      { team: 0, formId: 'test_near', x: 0, z: 0 }, { team: 0, formId: 'test_near', x: 30, z: 0 }, { team: 1, formId: 'test_near', x: 55, z: 0 },
+    ])
+    b.step([])
+    b.units[0].targetId = 2
+    b.units[0].band = 'near'
+    b.step([press({ big: true })])
+    const m = d.moves.slam
+    const seen: boolean[] = []
+    for (let t = 1; t < m.windup + m.active + 2; t++) {
+      b.step([NO_INPUT, t === m.windup - 3 ? press({ dodge: true, mz: 1 }) : NO_INPUT])
+      for (const e of b.events) if (e.type === 'evade' && e.unit === 1) seen.push(e.just)
+    }
+    expect(seen).toEqual([false])
+  })
+  it('飛ぶ技では戻らない', () => {
+    const d = loadData()
+    for (const f of Object.values(d.forms)) f.stats.regen = 0
+    let passed = 0
+    for (let at = 1; at < 40; at++) {
+      const b = duel(d, 'test_far', 'test_near')
+      place(b, 70)
+      b.step([])
+      b.units[1].energy = 60
+      b.step([press({ normal: true })])
+      for (let t = 1; t < 50; t++) {
+        b.step([NO_INPUT, t === at ? press({ dodge: true, mx: -1 }) : NO_INPUT]) // 弾へ向かって、すり抜ける
+        for (const e of b.events) if (e.type === 'evade') { passed++; expect(e.just).toBe(false) }
+      }
+      // 当たってひるんでいる間は、回避そのものが出ない
+      expect([60, 60 - COST]).toContain(b.units[1].energy)
+    }
+    expect(passed).toBeGreaterThan(0)
+  })
+})
+
+describe('大技が本当に届く距離', () => {
+  const d = loadData()
+  it.each([['test_near', 'near'], ['test_near', 'mid'], ['test_far', 'mid'], ['test_far', 'far']] as const)('%s の %s。印の内側では当たり、外側では当たらない', (form, band) => {
+    const m = d.moves[d.forms[form].moves[band].big!]
+    const reach = trueReach(m, d.forms[form].radius, d.forms.test_near.radius)
+    for (const [gap, hit] of [[reach - 1.5, true], [reach + 1.5, false]] as const) {
+      const b = duel(d, form, 'test_near')
+      place(b, gap)
+      b.step([])
+      b.units[0].band = band
+      expect(b.bigReaches(b.units[0])).toBe(hit)
+      b.step([press({ big: true })])
+      for (let t = 0; t < m.windup + m.active + 2; t++) b.step([])
+      expect(b.units[1].hp < d.forms.test_near.stats.hp).toBe(hit)
+    }
+  })
+})
+
+describe('開始時の気力', () => {
+  it('決めた値から始まり、最大値を超えない', () => {
+    const d = loadData()
+    for (const u of duel(d, 'test_near', 'test_far').units) expect(u.energy).toBe(d.rules.energy.start)
+    expect(d.rules.energy.start).toBeLessThanOrEqual(d.rules.energy.max)
   })
 })
 

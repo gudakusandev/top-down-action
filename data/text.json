@@ -1,6 +1,6 @@
 {
   "title": "ヨモリ",
-  "subtitle": "第1段階 近距離型と遠距離型の1対1",
+  "subtitle": "第2段階(手触りの調整) 近距離型と遠距離型の1対1",
   "menu": { "self": "自分", "foe": "相手", "level": "相手の強さ", "start": "はじめる", "tune": "調整", "sound": "音", "on": "あり", "off": "なし" },
   "levels": { "dummy": "動かない", "easy": "よわい", "standard": "ふつう", "strong": "手強い" },
   "buttons": { "normal": "通常技", "big": "大技", "dodge": "回避", "lock": "狙い替え", "noBig": "出ない", "lowEnergy": "気力不足" },
@@ -13,6 +13,6 @@
   },
   "tuning": {
     "title": "調整", "copy": "変えた値をコピー", "copied": "コピーしました", "copyFailed": "コピーできません。下の文字を長押しで選んでください",
-    "nothing": "まだ何も変えていません", "reset": "全部もどす", "close": "とじる", "restartNote": "体力は次の対戦から変わります"
+    "on": "あり", "off": "なし", "nothing": "まだ何も変えていません", "reset": "全部もどす", "close": "とじる", "restartNote": "体力は次の対戦から変わります"
   }
 }

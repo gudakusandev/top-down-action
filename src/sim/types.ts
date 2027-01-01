@@ -49,6 +49,9 @@ export interface Form {
   look: { shape: string; palette: string }
 }
 
+/** 見切り:当たる寸前の回避で気力が戻る。ticks は、回避を始めてから何ティック以内に当たるはずだったか */
+export interface JustDodge { on: boolean; ticks: number; energy: number }
+
 export interface Rules {
   title: string
   view: { pitchDeg: number; baseWidth: number; baseHeight: number; minViewHeight: number; maxViewWidth: number }
@@ -62,7 +65,7 @@ export interface Rules {
   backpedal: number
   energy: { max: number; start: number; minMult: number; maxMult: number }
   stagger: { guardTicks: number; knockDecay: number }
-  dodge: { cost: number; ticks: number; invuln: number; recovery: number; distance: number }
+  dodge: { cost: number; ticks: number; invuln: number; recovery: number; distance: number; just: JustDodge }
   maxTicks: number
 }
 
@@ -116,7 +119,8 @@ export type Action =
       hit: number[]
       serial: number
     }
-  | { type: 'dodge'; t: number; dx: number; dz: number }
+  /** x0/z0: 回避を始めた場所。just: この回避で、もう見切ったか */
+  | { type: 'dodge'; t: number; dx: number; dz: number; x0: number; z0: number; just: boolean }
   | { type: 'stun'; t: number; ticks: number }
   | { type: 'down'; t: number }
 
@@ -170,7 +174,7 @@ export type SimEvent =
   | { type: 'moveStart'; unit: number; moveId: string }
   | { type: 'active'; unit: number; moveId: string }
   | { type: 'hit'; from: number; to: number; moveId: string; damage: number; x: number; z: number; ko: boolean }
-  | { type: 'evade'; unit: number }
+  | { type: 'evade'; unit: number; just: boolean }
   | { type: 'dodge'; unit: number }
   | { type: 'denied'; unit: number; reason: 'energy' | 'worstBand'; button: 'big' | 'dodge' }
   | { type: 'band'; unit: number; band: Band }
