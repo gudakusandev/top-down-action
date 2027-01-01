@@ -1,0 +1,26 @@
+{
+  "dummy": {
+    "idle": true, "reaction": 60, "dodgeSkill": 0, "interval": [60, 90], "normalEnergy": 2, "bigEnergy": 2, "bigChance": 0,
+    "risk": 0, "restBelow": 0, "spacing": "best", "strafe": 0, "dashIn": 0
+  },
+  "easy": {
+    "idle": false, "reaction": 24, "dodgeSkill": 0.25, "interval": [30, 60], "normalEnergy": 0.15, "bigEnergy": 0.6, "bigChance": 0.3,
+    "risk": 0.5, "restBelow": 0.2, "spacing": "best", "strafe": 0.3, "dashIn": 0.1
+  },
+  "standard": {
+    "idle": false, "reaction": 15, "dodgeSkill": 0.55, "interval": [8, 26], "normalEnergy": 0.35, "bigEnergy": 0.62, "bigChance": 0.45,
+    "risk": 0.7, "restBelow": 0.22, "spacing": "best", "strafe": 0.55, "dashIn": 0.2
+  },
+  "strong": {
+    "idle": false, "reaction": 11, "dodgeSkill": 0.8, "interval": [2, 14], "normalEnergy": 0.45, "bigEnergy": 0.5, "bigChance": 0.6,
+    "risk": 0.8, "restBelow": 0.2, "spacing": "best", "strafe": 0.7, "dashIn": 0.25
+  },
+  "camper": {
+    "idle": false, "reaction": 15, "dodgeSkill": 0.55, "interval": [8, 26], "normalEnergy": 0.9, "bigEnergy": 0.95, "bigChance": 1,
+    "risk": 0.7, "restBelow": 0, "spacing": "edge", "strafe": 0.55, "dashIn": 0
+  },
+  "charger": {
+    "idle": false, "reaction": 15, "dodgeSkill": 0.55, "interval": [8, 26], "normalEnergy": 2, "bigEnergy": 0.95, "bigChance": 1,
+    "risk": 0.7, "restBelow": 0.94, "spacing": "best", "strafe": 0.55, "dashIn": 0.2
+  }
+}

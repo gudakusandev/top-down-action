@@ -1,0 +1,312 @@
+import type { AiProfile, Form, GameData, Input, Move, Unit } from './types.ts'
+import { Battle } from './battle.ts'
+import { gapRange, longestReach, plainBand } from './data.ts'
+import { angleDiff, clamp, makeRng } from './math.ts'
+import { distToShape } from './shapes.ts'
+
+/**
+ * どの型でも同じAI。型の名前は見ず、技のデータ(届く距離、速さ、威力)だけから
+ * 立つ距離と出す技を決める。出せるのはプレイヤーと同じ Input だけ。
+ */
+
+interface Seen { x: number; z: number; moveId: string | null; t: number; serial: number; busy: boolean; energy: number }
+
+const HISTORY = 64
+
+export class Ai {
+  readonly profile: AiProfile
+  private rng: () => number
+  private seen: Seen[] = []
+  private wantGap = 100
+  /** 次に撃てるまでの間に居たい距離。撃ち終わりに半歩下がるため */
+  private waitGap = 100
+  private replan = 0
+  private nextAttack = 0
+  private strafeDir = 1
+  private strafeUntil = 0
+  private resting = false
+  private judged = new Map<string, boolean>()
+  private dodgeAt = -1
+  private lastHits = 0
+  private lastHitTick = 0
+  private evade: { x: number; z: number; until: number } | null = null
+
+  constructor(profile: AiProfile, seed: number) {
+    this.profile = profile
+    this.rng = makeRng(seed)
+    this.strafeDir = this.rng() < 0.5 ? -1 : 1
+    this.nextAttack = this.wait()
+  }
+
+  private wait(): number {
+    const [a, b] = this.profile.interval
+    return a + this.rng() * (b - a)
+  }
+
+  think(b: Battle, me: Unit): Input {
+    const out: Input = { mx: 0, mz: 0, normal: false, big: false, dodge: false, lock: false }
+    const foe = b.target(me)
+    if (me.hp <= 0 || !foe) return out
+    this.look(foe)
+    if (this.profile.idle) return out
+
+    const data = b.data
+    const form = b.form(me)
+    const old = this.seen[Math.max(0, this.seen.length - 1 - this.profile.reaction)]
+    const gap = b.gap(me, foe)
+    const ex = me.energy / data.rules.energy.max
+
+    if (b.hits.length !== this.lastHits) { this.lastHits = b.hits.length; this.lastHitTick = b.tick }
+    this.watchThreats(b, me, foe, old, out)
+
+    // 距離の取り方を、少し間をおいて考え直す
+    if (--this.replan <= 0) {
+      this.replan = 12 + this.rng() * 14
+      if (ex < this.profile.restBelow) this.resting = true
+      else if (ex > Math.min(0.96, this.profile.restBelow + 0.35)) this.resting = false
+      this.wantGap = this.chooseGap(data, form, me, b.form(foe), old.energy, gap, b.tick - this.lastHitTick) + (this.rng() - 0.5) * 8
+      this.waitGap = this.chooseWait(data, b.form(foe), old.energy)
+    }
+    if (b.tick > this.strafeUntil) {
+      this.strafeUntil = b.tick + 30 + this.rng() * 60
+      if (this.rng() < 0.5) this.strafeDir *= -1
+    }
+
+    // 移動
+    if (this.evade && b.tick < this.evade.until) {
+      out.mx = this.evade.x
+      out.mz = this.evade.z
+    } else {
+      this.evade = null
+      this.steer(b, me, foe, gap, out)
+    }
+
+    // 攻撃
+    if (me.action.type === 'idle' && !this.evade && !out.dodge && b.tick >= this.nextAttack) this.attack(b, me, foe, old, gap, ex, out)
+    return out
+  }
+
+  private look(foe: Unit): void {
+    const a = foe.action
+    this.seen.push({
+      x: foe.x, z: foe.z,
+      moveId: a.type === 'move' ? a.moveId : null,
+      t: a.type === 'move' ? a.t : 0,
+      serial: a.type === 'move' ? a.serial : 0,
+      busy: a.type === 'stun',
+      energy: foe.energy,
+    })
+    if (this.seen.length > HISTORY) this.seen.shift()
+  }
+
+  /** 1つの危険につき1回だけ、避けるかどうかを決める */
+  private judge(key: string): boolean {
+    let v = this.judged.get(key)
+    if (v === undefined) {
+      v = this.rng() < this.profile.dodgeSkill
+      if (this.judged.size > 200) this.judged.clear()
+      this.judged.set(key, v)
+    }
+    return v
+  }
+
+  private watchThreats(b: Battle, me: Unit, foe: Unit, old: Seen, out: Input): void {
+    const r = b.form(me).radius
+    const canDodge = me.energy >= b.data.rules.dodge.cost
+    // 予約した回避
+    if (this.dodgeAt >= 0 && b.tick >= this.dodgeAt) {
+      this.dodgeAt = -1
+      if (canDodge && this.evade) {
+        out.dodge = true
+        return
+      }
+    }
+    // 相手の予備動作。見えているのは少し前の姿なので、その分を足して残り時間を見積もる
+    if (old.moveId && foe.action.type === 'move' && foe.action.serial === old.serial) {
+      const m = b.move(old.moveId)
+      const left = m.windup - (old.t + this.profile.reaction)
+      if (left > -m.active && m.shape.type !== 'shot' && me.action.type === 'idle') {
+        const pose = b.strikePose(foe)
+        const d = distToShape(m.shape, pose, me.x, me.z)
+        if (d < r + 4 && this.judge(`m${old.serial}`)) {
+          const speed = b.form(me).stats.speed / 60
+          const dir = this.exitDir(b, me, (x, z) => distToShape(m.shape, pose, x, z), r)
+          const walk = (r + 4 - d + dir.need) / speed
+          if (walk > left && canDodge && this.dodgeAt < 0) this.dodgeAt = b.tick + Math.max(0, left - 4)
+          this.evade = { x: dir.x, z: dir.z, until: b.tick + 6 }
+        }
+      }
+    }
+    // 飛んでくる技
+    for (const s of b.shots) {
+      if (s.team === me.team || s.age < this.profile.reaction) continue
+      const sh = b.move(s.moveId).shape
+      if (sh.type !== 'shot') continue
+      const rx = me.x - s.x
+      const rz = me.z - s.z
+      const along = rx * s.dx + rz * s.dz
+      const side = -rx * s.dz + rz * s.dx
+      if (along < 0 || along > s.left + r || Math.abs(side) > r + sh.radius + 2) continue
+      if (!this.judge(`s${s.id}`)) continue
+      const sign = side >= 0 ? 1 : -1
+      const ticks = (along - r) / (sh.speed / 60)
+      const walk = (r + sh.radius + 2 - Math.abs(side)) / (b.form(me).stats.speed / 60)
+      this.evade = { x: -s.dz * sign, z: s.dx * sign, until: b.tick + 5 }
+      if (walk > ticks && ticks < 7 && canDodge && me.energy > b.data.rules.energy.max * 0.35) out.dodge = true
+    }
+  }
+
+  /** 危険な範囲から、いちばん早く出られる向き */
+  private exitDir(b: Battle, me: Unit, dist: (x: number, z: number) => number, r: number): { x: number; z: number; need: number } {
+    let best = { x: 0, z: 0, need: 999 }
+    const lim = b.data.rules.arenaRadius - r
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2
+      const x = Math.cos(a)
+      const z = Math.sin(a)
+      for (let s = 0; s <= 90; s += 6) {
+        const px = me.x + x * s
+        const pz = me.z + z * s
+        if (Math.hypot(px, pz) > lim) break
+        if (dist(px, pz) > r + 2) {
+          if (s < best.need) best = { x, z, need: s }
+          break
+        }
+      }
+    }
+    return best
+  }
+
+  /** その距離で、技がどれくらい期待できるか(1秒あたり) */
+  private value(data: GameData, form: Form, gap: number, energy: number): number {
+    const slot = form.moves[plainBand(form, gap)]
+    let v = 0
+    const add = (id: string, weight: number): void => {
+      const m = data.moves[id]
+      const g = gapRange(m, form.radius)
+      if (gap < g.min || gap > g.max) return
+      const cycle = (m.windup + m.active + m.recovery) / 60
+      v += (weight * m.power * form.stats.power * hitRate(m, gap)) / cycle
+    }
+    add(slot.normal, 1)
+    if (slot.big && energy >= data.moves[slot.big].cost) add(slot.big, 0.5)
+    return v
+  }
+
+  private chooseGap(data: GameData, form: Form, me: Unit, foeForm: Form, foeEnergy: number, now: number, quiet: number): number {
+    const reach = Math.max(longestReach(data, form), longestReach(data, foeForm))
+    if (this.profile.spacing === 'edge') return reach - 12
+    // しばらく誰にも当たっていなければ、危険を承知で当てやすい距離へ詰める
+    const risk = this.profile.risk * clamp(1.6 - quiet / 300, 0.1, 1)
+    let best = now
+    let top = -Infinity
+    for (let g = 0; g <= reach - 6; g += 6) {
+      const mine = this.resting ? 0 : this.value(data, form, g, me.energy)
+      const theirs = this.value(data, foeForm, g, foeEnergy)
+      const score = mine - (this.resting ? 1.5 : risk) * theirs - Math.abs(g - now) * 0.02
+      if (score > top) { top = score; best = g }
+    }
+    return best
+  }
+
+  /** 撃てない間は、詰めたい距離の少し外で、相手の技が届きにくい所に居る */
+  private chooseWait(data: GameData, foeForm: Form, foeEnergy: number): number {
+    if (this.profile.spacing === 'edge') return this.wantGap
+    let best = this.wantGap
+    let top = -Infinity
+    for (let g = this.wantGap; g <= this.wantGap + 48; g += 6) {
+      const score = -this.profile.risk * this.value(data, foeForm, g, foeEnergy) - (g - this.wantGap) * 0.12
+      if (score > top) { top = score; best = g }
+    }
+    return best
+  }
+
+  private steer(b: Battle, me: Unit, foe: Unit, gap: number, out: Input): void {
+    const dx = foe.x - me.x
+    const dz = foe.z - me.z
+    const d = Math.hypot(dx, dz) || 1
+    const nx = dx / d
+    const nz = dz / d
+    const goal = b.tick < this.nextAttack - 8 && !this.resting ? this.waitGap : this.wantGap
+    const toward = clamp((gap - goal) / 14, -1, 1)
+    // 飛ぶ技が届く距離を、まっすぐ歩いて詰めない
+    let side = this.profile.strafe * this.strafeDir * (gap > 60 ? 1.2 : 1 - Math.abs(toward) * 0.5)
+    // 端に追い込まれたら、中央側へ回り込む
+    const edge = Math.hypot(me.x, me.z) / (b.data.rules.arenaRadius - b.form(me).radius)
+    if (edge > 0.85 && toward < 0) {
+      const c = -me.x * -nz + -me.z * nx
+      this.strafeDir = c >= 0 ? 1 : -1
+      side = this.strafeDir
+    }
+    let mx = nx * toward - nz * side
+    let mz = nz * toward + nx * side
+    const l = Math.hypot(mx, mz)
+    if (l > 1) { mx /= l; mz /= l }
+    if (l < 0.12) { mx = 0; mz = 0 }
+    out.mx = mx
+    out.mz = mz
+  }
+
+  /** 相手が離れていく速さ(1ティックあたり)。見えているのは反応の遅れの分だけ前の動き */
+  private recede(me: Unit, foe: Unit): number {
+    const i = this.seen.length - 1 - this.profile.reaction
+    if (i < 8) return 0
+    const p = this.seen[i - 8]
+    const q = this.seen[i]
+    const d = Math.hypot(foe.x - me.x, foe.z - me.z) || 1
+    return ((q.x - p.x) * (foe.x - me.x) + (q.z - p.z) * (foe.z - me.z)) / d / 8
+  }
+
+  private attack(b: Battle, me: Unit, foe: Unit, old: Seen, gap: number, ex: number, out: Input): void {
+    const slot = b.currentMoves(me)
+    const r = b.form(me).radius
+    const facing = Math.abs(angleDiff(me.facing, Math.atan2(foe.z - me.z, foe.x - me.x))) < 0.5
+    if (!facing) return
+    // 詰めたい距離より遠く、ここで撃っても見合わないなら、足を止めずに進む
+    const here = this.value(b.data, b.form(me), gap, me.energy)
+    const goal = this.value(b.data, b.form(me), this.wantGap, me.energy)
+    if (gap > this.wantGap + 16 && here < goal * 0.45) {
+      if (gap > this.wantGap + 50 && ex > 0.55 && this.rng() < this.profile.dashIn) {
+        const a = Math.atan2(foe.z - me.z, foe.x - me.x) + this.strafeDir * 0.35
+        out.dodge = true
+        out.mx = Math.cos(a)
+        out.mz = Math.sin(a)
+      }
+      this.nextAttack = b.tick + 14
+      return
+    }
+    // 当たる瞬間に相手がどこまで離れているかを、少し前の動きから見込む
+    const away = this.recede(me, foe)
+    const inside = (m: Move, slack: number): boolean => {
+      const g = gapRange(m, r)
+      const fly = m.shape.type === 'shot' ? (gap / m.shape.speed) * 60 : 0
+      const then = gap + away * (m.windup + fly)
+      return then >= g.min && then <= g.max - slack
+    }
+    if (slot.big && ex >= this.profile.bigEnergy) {
+      const m = b.move(slot.big)
+      const m0 = old.moveId ? b.move(old.moveId) : null
+      // 相手の隙、またはひるみ中なら狙い目
+      const open = old.busy || (m0 !== null && old.t > m0.windup)
+      if (me.energy >= m.cost && inside(m, 6) && this.rng() < (open ? Math.min(1, this.profile.bigChance * 1.6) : this.profile.bigChance * 0.5)) {
+        out.big = true
+        this.nextAttack = b.tick + b.totalTicks(m) + this.wait()
+        return
+      }
+    }
+    const n = b.move(slot.normal)
+    if (ex >= this.profile.normalEnergy && !this.resting && inside(n, 2)) {
+      out.normal = true
+      this.nextAttack = b.tick + b.totalTicks(n) + this.wait()
+      return
+    }
+    // 撃てる状況でなければ、少し待って考え直す
+    this.nextAttack = b.tick + 4
+  }
+}
+
+/** 動く相手に当たりそうな割合の見積もり。遅い技、遠い技ほど低い */
+function hitRate(m: Move, gap: number): number {
+  const fly = m.shape.type === 'shot' ? (gap / m.shape.speed) * 60 : 0
+  return clamp(1 - (m.windup + fly) / 75, 0.15, 1)
+}

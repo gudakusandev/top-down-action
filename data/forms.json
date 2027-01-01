@@ -1,0 +1,34 @@
+{
+  "test_near": {
+    "name": "近距離型",
+    "size": "medium",
+    "radius": 14,
+    "cost": 35,
+    "stats": { "hp": 140, "speed": 112, "power": 1.0, "regen": 13 },
+    "best": "near",
+    "worst": "far",
+    "bands": { "near": 44, "mid": 98, "far": 150 },
+    "moves": {
+      "near": { "normal": "sweep", "big": "slam" },
+      "mid": { "normal": "lunge", "big": "pounce" },
+      "far": { "normal": "pebble", "big": null }
+    },
+    "look": { "shape": "ball", "palette": "form_near" }
+  },
+  "test_far": {
+    "name": "遠距離型",
+    "size": "medium",
+    "radius": 14,
+    "cost": 35,
+    "stats": { "hp": 120, "speed": 98, "power": 1.0, "regen": 11 },
+    "best": "far",
+    "worst": "near",
+    "bands": { "near": 44, "mid": 106, "far": 180 },
+    "moves": {
+      "near": { "normal": "shove", "big": null },
+      "mid": { "normal": "spark_shot", "big": "pillar" },
+      "far": { "normal": "arrow", "big": "ray" }
+    },
+    "look": { "shape": "tower", "palette": "form_far" }
+  }
+}

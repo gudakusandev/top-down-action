@@ -1,0 +1,55 @@
+// AI同士を自動対戦させて、勝率を表で出す。使い方: npm run autobattle -- [1組あたりの回数]
+import { checkData, loadData } from '../src/sim/data.ts'
+import { type Side, runDuel } from '../src/sim/run.ts'
+
+const N = Number(process.argv[2] ?? 400)
+const data = loadData()
+const problems = checkData(data)
+if (problems.length) { console.error(problems.join('\n')); process.exit(1) }
+
+function series(a: Side, b: Side): { win: number; lose: number; draw: number; sec: number; idle: number; dmg: Record<string, number> } {
+  const r = { win: 0, lose: 0, draw: 0, sec: 0, idle: 0, dmg: {} as Record<string, number> }
+  for (let i = 0; i < N; i++) {
+    // 左右を入れ替えて、置き場所の差を消す
+    const swap = i % 2 === 1
+    const d = swap ? runDuel(data, b, a, i) : runDuel(data, a, b, i)
+    const w = d.winner === null ? null : swap ? 1 - d.winner : d.winner
+    if (w === 0) r.win++
+    else if (w === 1) r.lose++
+    else r.draw++
+    r.sec += d.ticks / 60 / N
+    r.idle += d.idleShare / N
+    for (const [k, v] of Object.entries(d.damageByMove)) r.dmg[k] = (r.dmg[k] ?? 0) + v / N
+  }
+  return r
+}
+const pct = (v: number): string => `${Math.round((v / N) * 100)}%`
+const label = (s: Side): string => `${data.forms[s.form].name}(${s.ai})`
+
+const rows: [string, [Side, Side][]][] = []
+const near = (ai: string): Side => ({ form: 'test_near', ai })
+const far = (ai: string): Side => ({ form: 'test_far', ai })
+rows.push(['型どうし', [
+  [near('standard'), far('standard')], [near('strong'), far('strong')], [near('easy'), far('easy')],
+  [near('standard'), near('standard')], [far('standard'), far('standard')],
+]])
+rows.push(['離れて溜め、満タンのときだけ撃つ(camper)', [
+  [near('camper'), near('standard')], [near('camper'), far('standard')], [far('camper'), near('standard')], [far('camper'), far('standard')],
+]])
+rows.push(['満タンまで逃げて溜め、大技だけ狙う(charger)', [
+  [near('charger'), near('standard')], [near('charger'), far('standard')], [far('charger'), near('standard')], [far('charger'), far('standard')],
+]])
+rows.push(['AIの強さ', [
+  [near('strong'), near('standard')], [far('strong'), far('standard')], [near('standard'), near('easy')], [far('standard'), far('easy')],
+]])
+
+const t0 = performance.now()
+for (const [title, pairs] of rows) {
+  console.log(`\n### ${title}\n\n| 左 | 右 | 左の勝ち | 右の勝ち | 時間切れ等 | 平均秒 | 回復停止 |\n|---|---|---|---|---|---|---|`)
+  for (const [a, b] of pairs) {
+    const r = series(a, b)
+    console.log(`| ${label(a)} | ${label(b)} | ${pct(r.win)} | ${pct(r.lose)} | ${pct(r.draw)} | ${r.sec.toFixed(1)} | ${Math.round(r.idle * 100)}% |`)
+    if (process.argv.includes('--moves')) console.log('  ', Object.entries(r.dmg).map(([k, v]) => `${data.moves[k].name} ${v.toFixed(0)}`).join(' / '))
+  }
+}
+console.log(`\n1組 ${N} 回、計 ${((performance.now() - t0) / 1000).toFixed(1)} 秒`)

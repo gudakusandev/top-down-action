@@ -1,0 +1,15 @@
+{
+  "title": "ヨモリ",
+  "view": { "pitchDeg": 55, "baseWidth": 480, "baseHeight": 270, "minViewHeight": 244, "maxViewWidth": 680 },
+  "arenaRadius": 220,
+  "startGap": 150,
+  "bandMargin": 6,
+  "bufferTicks": 6,
+  "accel": 900,
+  "turnRate": 14,
+  "backpedal": 0.55,
+  "energy": { "max": 100, "start": 100, "minMult": 0.8, "maxMult": 1.25 },
+  "stagger": { "guardTicks": 26, "knockDecay": 0.8 },
+  "dodge": { "cost": 18, "ticks": 13, "invuln": 10, "recovery": 4, "distance": 66 },
+  "maxTicks": 5400
+}

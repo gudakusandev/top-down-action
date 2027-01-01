@@ -1,0 +1,180 @@
+// 計算部分で使う型。単位と座標は docs/CONVENTIONS.md を参照。
+
+export type Band = 'near' | 'mid' | 'far'
+export const BANDS: readonly Band[] = ['near', 'mid', 'far']
+export type Kind = 'normal' | 'big'
+
+export interface ArcShape { type: 'arc'; inner: number; outer: number; halfAngle: number }
+export interface LineShape { type: 'line'; inner: number; outer: number; halfWidth: number }
+export interface CircleShape {
+  type: 'circle'
+  /** self: 自分の足元 / target: ロック中の相手の位置 */
+  at: 'self' | 'target'
+  minRange?: number
+  range?: number
+  radius: number
+}
+export interface ShotShape { type: 'shot'; speed: number; radius: number; range: number }
+export type Shape = ArcShape | LineShape | CircleShape | ShotShape
+
+export interface Move {
+  name: string
+  kind: Kind
+  cost: number
+  power: number
+  windup: number
+  active: number
+  recovery: number
+  /** active の何ティック前に、向きと狙う位置を固めるか */
+  aimLock: number
+  dash?: { max: number; stopGap: number }
+  shape: Shape
+  stun: number
+  knock: number
+  hitstop: number
+  /** 技を出している間の移動の速さ(割合) */
+  moveScale: number
+}
+
+export interface Form {
+  name: string
+  size: string
+  radius: number
+  cost: number
+  stats: { hp: number; speed: number; power: number; regen: number }
+  best: Band
+  worst: Band
+  bands: Record<Band, number>
+  moves: Record<Band, { normal: string; big: string | null }>
+  look: { shape: string; palette: string }
+}
+
+export interface Rules {
+  title: string
+  view: { pitchDeg: number; baseWidth: number; baseHeight: number; minViewHeight: number; maxViewWidth: number }
+  arenaRadius: number
+  startGap: number
+  bandMargin: number
+  bufferTicks: number
+  accel: number
+  turnRate: number
+  /** ロック中の相手から真っすぐ離れるときの速さ(割合)。横移動は1 */
+  backpedal: number
+  energy: { max: number; start: number; minMult: number; maxMult: number }
+  stagger: { guardTicks: number; knockDecay: number }
+  dodge: { cost: number; ticks: number; invuln: number; recovery: number; distance: number }
+  maxTicks: number
+}
+
+export interface AiProfile {
+  idle: boolean
+  reaction: number
+  dodgeSkill: number
+  interval: number[]
+  normalEnergy: number
+  bigEnergy: number
+  bigChance: number
+  risk: number
+  restBelow: number
+  /** best: 当てやすく当たりにくい距離 / edge: 気力が回復する範囲でいちばん遠く */
+  spacing: string
+  strafe: number
+  /** 遠いとき、回避で距離を詰める割合 */
+  dashIn: number
+}
+
+export interface GameData {
+  rules: Rules
+  forms: Record<string, Form>
+  moves: Record<string, Move>
+  ai: Record<string, AiProfile>
+}
+
+/** 1ティック分の入力。プレイヤーもAIもこれだけで動かす。ボタンは押した瞬間だけ true */
+export interface Input {
+  mx: number
+  mz: number
+  normal: boolean
+  big: boolean
+  dodge: boolean
+  lock: boolean
+}
+export const NO_INPUT: Input = { mx: 0, mz: 0, normal: false, big: false, dodge: false, lock: false }
+
+export type Action =
+  | { type: 'idle' }
+  | {
+      type: 'move'
+      moveId: string
+      t: number
+      mult: number
+      aimed: boolean
+      aimX: number
+      aimZ: number
+      dashLeft: number
+      dashPerTick: number
+      hit: number[]
+      serial: number
+    }
+  | { type: 'dodge'; t: number; dx: number; dz: number }
+  | { type: 'stun'; t: number; ticks: number }
+  | { type: 'down'; t: number }
+
+export type Buffered = { button: 'move'; moveId: string; age: number } | { button: 'dodge'; age: number }
+
+export interface Unit {
+  id: number
+  team: number
+  formId: string
+  x: number
+  z: number
+  /** 1ティック前の位置。表示の補間用 */
+  px: number
+  pz: number
+  vx: number
+  vz: number
+  kx: number
+  kz: number
+  facing: number
+  pfacing: number
+  hp: number
+  energy: number
+  targetId: number
+  band: Band
+  outOfRange: boolean
+  action: Action
+  freeze: number
+  staggerGuard: number
+  buffer: Buffered | null
+  /** 気力の回復が続いているか(どちらかの技が届く距離か) */
+  engaged: boolean
+}
+
+export interface Shot {
+  id: number
+  ownerId: number
+  team: number
+  moveId: string
+  mult: number
+  x: number
+  z: number
+  px: number
+  pz: number
+  dx: number
+  dz: number
+  left: number
+  age: number
+}
+
+export type SimEvent =
+  | { type: 'moveStart'; unit: number; moveId: string }
+  | { type: 'active'; unit: number; moveId: string }
+  | { type: 'hit'; from: number; to: number; moveId: string; damage: number; x: number; z: number; ko: boolean }
+  | { type: 'evade'; unit: number }
+  | { type: 'dodge'; unit: number }
+  | { type: 'denied'; unit: number; reason: 'energy' | 'worstBand'; button: 'big' | 'dodge' }
+  | { type: 'band'; unit: number; band: Band }
+  | { type: 'lock'; unit: number; target: number }
+  | { type: 'end'; winner: number | null }
+
+export interface HitRecord { tick: number; from: number; to: number; moveId: string; damage: number }

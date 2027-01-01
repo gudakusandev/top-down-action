@@ -1,0 +1,198 @@
+import { describe, expect, it } from 'vitest'
+import { Battle, duel } from '../src/sim/battle.ts'
+import { checkData, gapRange, loadData, longestReach, nextBand } from '../src/sim/data.ts'
+import { distToShape } from '../src/sim/shapes.ts'
+import { Ai } from '../src/sim/ai.ts'
+import { type Input, NO_INPUT } from '../src/sim/types.ts'
+
+const press = (p: Partial<Input>): Input => ({ ...NO_INPUT, ...p })
+const startMove = (b: Battle): string | undefined => {
+  const e = b.events.find((x) => x.type === 'moveStart' && x.unit === 0)
+  return e?.type === 'moveStart' ? e.moveId : undefined
+}
+/** 相手を、縁から縁で gap の位置に置く */
+function place(b: Battle, gap: number): void {
+  const [a, t] = b.units
+  a.x = -60
+  a.z = t.z = 0
+  t.x = a.x + b.form(a).radius + b.form(t).radius + gap
+}
+
+describe('データ', () => {
+  it('書き間違いがない', () => expect(checkData(loadData())).toEqual([]))
+  it('大技は通常技より予備動作が大きく、体力の約半分を奪う', () => {
+    const d = loadData()
+    const hp = Object.values(d.forms).map((f) => f.stats.hp)
+    for (const m of Object.values(d.moves).filter((x) => x.kind === 'big')) {
+      expect(m.windup).toBeGreaterThan(30)
+      for (const h of hp) {
+        expect(m.power / h).toBeGreaterThan(0.33)
+        expect(m.power / h).toBeLessThan(0.55)
+      }
+    }
+  })
+})
+
+describe('距離帯', () => {
+  const d = loadData()
+  const f = d.forms.test_near
+  it('境目を少し行き過ぎるまで、前の距離帯を保つ', () => {
+    expect(nextBand(f, 'near', f.bands.near + 5, 6)).toBe('near')
+    expect(nextBand(f, 'near', f.bands.near + 7, 6)).toBe('mid')
+    expect(nextBand(f, 'mid', f.bands.near - 5, 6)).toBe('mid')
+    expect(nextBand(f, 'mid', f.bands.near - 7, 6)).toBe('near')
+  })
+  it('一気に離れれば、2段まとめて変わる', () => expect(nextBand(f, 'near', 200, 6)).toBe('far'))
+  it.each([['near', 20, 'sweep', 'slam'], ['mid', 70, 'lunge', 'pounce'], ['far', 130, 'pebble', null]])(
+    '%s で出る技', (_band, gap, normal, big) => {
+      for (const button of ['normal', 'big'] as const) {
+        const b = duel(d, 'test_near', 'test_far')
+        place(b, gap)
+        b.step([])
+        b.step([press({ [button]: true })])
+        expect(startMove(b) ?? null).toBe(button === 'normal' ? normal : big)
+      }
+    })
+})
+
+describe('技は押した瞬間の距離で確定する', () => {
+  it('先行入力の間に距離帯が変わっても、押したときの技が出る', () => {
+    const d = loadData()
+    const b = duel(d, 'test_near', 'test_far')
+    place(b, 30)
+    b.step([])
+    b.units[0].action = { type: 'stun', t: 0, ticks: 4 }
+    b.step([press({ normal: true })])
+    place(b, 130)
+    let got: string | undefined
+    for (let i = 0; i < 8 && !got; i++) { b.step([]); got = startMove(b) }
+    expect(b.units[0].band).toBe('far')
+    expect(got).toBe('sweep')
+  })
+  it('先行入力は約0.1秒で消える', () => {
+    const b = duel(loadData(), 'test_near', 'test_far')
+    b.step([])
+    b.units[0].action = { type: 'stun', t: 0, ticks: 12 }
+    b.step([press({ normal: true })])
+    for (let i = 0; i < 20; i++) { b.step([]); expect(startMove(b)).toBeUndefined() }
+  })
+})
+
+describe('気力', () => {
+  const d = loadData()
+  it('どちらの技も届かない距離では両者とも止まり、片方でも届けば両者とも回復する', () => {
+    const reach = Math.max(longestReach(d, d.forms.test_near), longestReach(d, d.forms.test_far))
+    for (const [gap, up] of [[reach + 3, false], [reach - 3, true]] as const) {
+      const b = duel(d, 'test_near', 'test_far')
+      place(b, gap)
+      b.units.forEach((u) => { u.energy = 50 })
+      b.step([])
+      b.units.forEach((u) => expect(u.energy > 50).toBe(up))
+    }
+  })
+  it('0でも通常技は出る。大技と回避は出ない', () => {
+    for (const [button, ok] of [['normal', true], ['big', false], ['dodge', false]] as const) {
+      const b = duel(d, 'test_near', 'test_far')
+      place(b, 20)
+      b.step([])
+      b.units[0].energy = 0
+      b.step([press({ [button]: true })])
+      expect(b.units[0].action.type !== 'idle').toBe(ok)
+      expect(b.events.some((e) => e.type === 'denied')).toBe(!ok)
+    }
+  })
+  it('多いほど威力が上がる', () => {
+    const b = duel(d, 'test_near', 'test_far')
+    expect(b.energyMult(100)).toBeGreaterThan(b.energyMult(30))
+  })
+})
+
+describe('当たり判定', () => {
+  const d = loadData()
+  it.each(Object.keys(d.moves))('%s は、描いた射程の端で当たり、その外では当たらない', (id) => {
+    const m = d.moves[id]
+    const owner = Object.keys(d.forms).find((f) => Object.values(d.forms[f].moves).some((s) => s.normal === id || s.big === id))!
+    const { max } = gapRange(m, d.forms[owner].radius)
+    const tries = [[max - 2, true]] as [number, boolean][]
+    // 狙う位置に円を出す技は、円の広さの分だけ外にも届く
+    if (!(m.shape.type === 'circle' && m.shape.at === 'target')) tries.push([max + 2, false])
+    for (const [gap, want] of tries) {
+      const b = duel(d, owner, 'test_near')
+      const [a, t] = b.units
+      a.x = -120
+      a.z = t.z = 0
+      t.x = a.x + 28 + gap
+      a.energy = 100
+      a.action = { type: 'move', moveId: id, t: 0, mult: 1, aimed: false, aimX: 0, aimZ: 0, dashLeft: 0, dashPerTick: 0, hit: [], serial: 1 }
+      let hit = false
+      for (let i = 0; i < 140; i++) { b.step([]); hit ||= b.events.some((e) => e.type === 'hit' && e.moveId === id) }
+      expect(hit).toBe(want)
+    }
+  })
+  it('回避の前半は当たらない', () => {
+    const b = duel(d, 'test_near', 'test_far')
+    place(b, 10)
+    b.step([press({ normal: true })])
+    for (let i = 0; i < 4; i++) b.step([])
+    b.step([NO_INPUT, press({ dodge: true, mz: 1 })])
+    for (let i = 0; i < 12; i++) b.step([])
+    expect(b.units[1].hp).toBe(d.forms.test_far.stats.hp)
+  })
+  it('大技の範囲は、固まった後は動かない', () => {
+    const b = duel(d, 'test_far', 'test_near')
+    place(b, 130)
+    b.step([])
+    b.step([press({ big: true })])
+    const m = d.moves.ray
+    let fixed: string | null = null
+    for (let i = 0; i < m.windup + m.active - 1; i++) {
+      b.units[1].z += 1
+      b.step([press({ mx: 1, mz: 1 })])
+      const a = b.units[0].action
+      if (a.type !== 'move' || !a.aimed) continue
+      const p = b.strikePose(b.units[0])
+      const key = [p.x, p.z, p.facing].map((v) => v.toFixed(3)).join()
+      fixed ??= key
+      expect(key).toBe(fixed)
+    }
+    expect(fixed).not.toBeNull()
+  })
+  it('扇形の外側の角も正しく測る', () => {
+    const shape = { type: 'arc', inner: 0, outer: 40, halfAngle: 45 } as const
+    const pose = { x: 0, z: 0, facing: 0, radius: 10, aimX: 0, aimZ: 0 }
+    expect(distToShape(shape, pose, 30, 0)).toBe(0)
+    expect(distToShape(shape, pose, 60, 0)).toBeCloseTo(10)
+    expect(distToShape(shape, pose, 0, 30)).toBeCloseTo(30 * Math.SQRT1_2)
+  })
+})
+
+describe('対称性と再現性', () => {
+  const play = (a: string, b: string, seed: number): string => {
+    const d = loadData()
+    const g = duel(d, a, b)
+    const ai = [new Ai(d.ai.standard, seed), new Ai(d.ai.standard, seed + 1)]
+    while (!g.over && g.tick < 3000) g.step(g.units.map((u, i) => ai[i].think(g, u)))
+    return JSON.stringify([g.tick, g.winner, g.units.map((u) => [u.hp, u.x, u.z])])
+  }
+  it('同じ種なら同じ結果になる', () => expect(play('test_near', 'test_far', 7)).toBe(play('test_near', 'test_far', 7)))
+  it('左右で性能が変わらない。鏡写しの入力なら、同時に当て合って引き分ける', () => {
+    const d = loadData()
+    const b = duel(d, 'test_near', 'test_near', 20)
+    while (!b.over && b.tick < 3000) b.step([press({ normal: b.tick % 50 === 0, mx: 1 }), press({ normal: b.tick % 50 === 0, mx: -1 })])
+    expect(b.over).toBe(true)
+    expect(b.winner).toBeNull()
+  })
+  it('ロック切り替えで、生きている敵を順に選ぶ', () => {
+    const d = loadData()
+    const b = new Battle(d, [
+      { team: 0, formId: 'test_near', x: 0, z: 0 },
+      { team: 1, formId: 'test_far', x: 60, z: 0 },
+      { team: 1, formId: 'test_far', x: -120, z: 0 },
+    ])
+    expect(b.units[0].targetId).toBe(1)
+    b.step([press({ lock: true })])
+    expect(b.units[0].targetId).toBe(2)
+    b.step([press({ lock: true })])
+    expect(b.units[0].targetId).toBe(1)
+  })
+})
