@@ -9,7 +9,7 @@
   },
   "standard": {
     "idle": false, "reaction": 15, "dodgeSkill": 0.3, "interval": [8, 26], "normalEnergy": 0.35, "hold": 0.9, "bigEnergy": 0.62, "bigChance": 0.1, "counter": 0.7, "follow": 1, "vary": 1, "wary": 0.05, "habit": 0.4,
-    "risk": 0.7, "restBelow": 0.15, "spacing": "best", "strafe": 0.7, "dashIn": 0.1, "dashOut": 0.7
+    "risk": 0.7, "restBelow": 0.2, "spacing": "best", "strafe": 0.7, "dashIn": 0.1, "dashOut": 0.5
   },
   "strong": {
     "idle": false, "reaction": 10, "dodgeSkill": 0.35, "interval": [2, 14], "normalEnergy": 0.45, "hold": 0.7, "bigEnergy": 0.5, "bigChance": 0.1, "counter": 0.75, "follow": 1, "vary": 1, "wary": 0.05, "habit": 0.3,
