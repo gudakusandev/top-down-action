@@ -84,6 +84,10 @@ export interface AiProfile {
   strafe: number
   /** 遠いとき、回避で距離を詰める割合 */
   dashIn: number
+  /** ひるみが解けた直後に切り返す割合。大技が届けば大技、届かなければ通常技 */
+  counter: number
+  /** 自分の技が当たったとき、間を置かずに続ける割合 */
+  follow: number
 }
 
 export interface GameData {

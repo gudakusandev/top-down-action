@@ -43,10 +43,15 @@ rows.push(['AIの強さ', [
   [near('strong'), near('standard')], [far('strong'), far('standard')], [near('standard'), near('easy')], [far('standard'), far('easy')],
 ]])
 
-const mash = (ai: string): [Side, Side][] => ['mash_in', 'mash_best', 'mash_mid', 'mash_dodge', 'mash_ai']
+const versus = (bots: string[], ai: string): [Side, Side][] => bots
   .flatMap((m) => [near, far].flatMap((me) => [near, far].map((foe): [Side, Side] => [me(m), foe(ai)])))
-rows.push(['通常技の連打だけで「ふつう」に勝てるか', mash('standard')])
-rows.push(['通常技の連打だけで「手強い」に勝てるか', mash('strong')])
+const taps = ['tap4', 'tap7', 'tap4c', 'tap7c', 'tap_gate', 'tap_slow', 'tap_nnd', 'tap_poke']
+const mash = ['mash_in', 'mash_best', 'mash_mid', 'mash_dodge', 'mash_ai']
+for (const [ai, name] of [['easy', 'よわい'], ['standard', 'ふつう'], ['strong', '手強い']]) {
+  rows.push([`指の連打で「${name}」に勝てるか`, versus(taps, ai)])
+  rows.push([`考えて動けば「${name}」に勝てるか`, versus(['player'], ai)])
+  if (ai !== 'easy') rows.push([`機械の連打で「${name}」に勝てるか`, versus(mash, ai)])
+}
 const only = process.argv.find((v) => v.startsWith('--only='))?.slice(7)
 if (only) rows.splice(0, rows.length, ...rows.filter(([t]) => t.includes(only)))
 

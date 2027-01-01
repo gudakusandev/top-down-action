@@ -7,7 +7,7 @@
     "stats": { "hp": 132, "speed": 112, "power": 1.0, "regen": 13 },
     "best": "near",
     "worst": "far",
-    "bands": { "near": 44, "mid": 98, "far": 150 },
+    "bands": { "near": 44, "mid": 90, "far": 150 },
     "moves": {
       "near": { "normal": "sweep", "big": "slam" },
       "mid": { "normal": "lunge", "big": "pounce" },

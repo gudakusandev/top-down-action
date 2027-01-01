@@ -1,5 +1,5 @@
 import type { Battle } from './battle.ts'
-import type { Band, GameData, Input, Unit } from './types.ts'
+import type { Band, Form, GameData, Input, Unit } from './types.ts'
 import { BANDS, NO_INPUT } from './types.ts'
 import { Ai } from './ai.ts'
 import { gapRange } from './data.ts'
@@ -7,6 +7,13 @@ import { makeRng } from './math.ts'
 
 /** 単純な戦い方だけをする確認用の相手。ゲームには出ない。「これだけやれば勝てる」がないかを調べる */
 export interface Brain { think(b: Battle, me: Unit): Input }
+
+/** その距離帯の真ん中。'in' は密着 */
+function bandGoal(form: Form, band: Band | 'in'): number {
+  if (band === 'in') return 0
+  const i = BANDS.indexOf(band)
+  return ((i === 0 ? 0 : form.bands[BANDS[i - 1]]) + form.bands[band]) / 2
+}
 
 /** 通常技の連打。決めた距離まで歩き、届くかぎり押し続ける。よけない。dodge は、大技だけを見てよける割合 */
 class Masher implements Brain {
@@ -23,9 +30,7 @@ class Masher implements Brain {
     const foe = b.target(me)
     if (me.hp <= 0 || !foe) return NO_INPUT
     const form = b.form(me)
-    const band = this.where === 'best' ? form.best : this.where
-    const i = BANDS.indexOf(band as Band)
-    const goal = band === 'in' ? 0 : ((i === 0 ? 0 : form.bands[BANDS[i - 1]]) + form.bands[band as Band]) / 2
+    const goal = bandGoal(form, this.where === 'best' ? form.best : this.where)
     const gap = b.gap(me, foe)
     const dx = foe.x - me.x
     const dz = foe.z - me.z
@@ -44,7 +49,168 @@ class Masher implements Brain {
   }
 }
 
+export interface TapStyle {
+  /** 1秒に押す回数 */
+  hz: number
+  /** 横へ回りながら */
+  circle?: boolean
+  /** 得意距離で止まらず、前へ歩き続ける */
+  forward?: boolean
+  /** この距離に入るまで押さない。距離は0.25秒遅れて見える */
+  from?: number
+  /** 押す順番。N は通常技、D は回避 */
+  keys?: string
+}
+
+/** 指の連打。届くかどうかも、相手が何をしているかも見ずに押し続ける */
+export class Tapper implements Brain {
+  private rng: () => number
+  private how: TapStyle
+  private next = 0
+  private count = 0
+  private dir: number
+  private gaps: number[] = []
+  constructor(seed: number, how: TapStyle) {
+    this.rng = makeRng(seed)
+    this.how = how
+    this.dir = this.rng() < 0.5 ? 1 : -1
+  }
+  think(b: Battle, me: Unit): Input {
+    const foe = b.target(me)
+    if (me.hp <= 0 || !foe) return NO_INPUT
+    const { hz, circle, forward, from = Infinity, keys = 'N' } = this.how
+    const gap = b.gap(me, foe)
+    this.gaps.push(gap)
+    if (this.gaps.length > 16) this.gaps.shift()
+    const goal = bandGoal(b.form(me), b.form(me).best)
+    const ahead = forward ? 1 : Math.abs(gap - goal) < 6 ? 0 : Math.sign(gap - goal)
+    const out = walk(me, foe, ahead, circle ? this.dir * (forward ? 1 : 1.5) : 0)
+    if (b.tick >= this.next && this.gaps[0] <= from) {
+      if (keys[this.count++ % keys.length] === 'D') out.dodge = true
+      else out.normal = true
+      this.next = b.tick + (60 / hz) * (0.8 + this.rng() * 0.4)
+      if (this.rng() < 0.03) this.dir *= -1
+    }
+    return out
+  }
+}
+
+/** 相手へ f、横へ s の割合で歩く */
+function walk(me: Unit, foe: Unit, f: number, s: number): Input {
+  const dx = foe.x - me.x
+  const dz = foe.z - me.z
+  const k = 1 / (Math.hypot(dx, dz) * Math.max(1, Math.hypot(f, s)) || 1)
+  return { ...NO_INPUT, mx: (dx * f - dz * s) * k, mz: (dz * f + dx * s) * k }
+}
+
+interface Look { moveId: string | null; serial: number; t: number }
+
+/**
+ * 考えて遊ぶ人の代わり。相手の動きは約0.25秒遅れて見え、押す時も少しずれる。
+ * 通常技は1〜2発で切り上げて間を置く。大技を見たらよけ、空振りと、殴られた直後に大技を返す。
+ */
+class Player implements Brain {
+  private rng: () => number
+  private seen: Look[] = []
+  private late = 15
+  private serial = 0
+  private left = 1
+  private next = 15
+  private dir: number
+  private turnAt = 0
+  private dodgeAt = new Map<number, number>()
+  private opened = -1
+  private reeled = false
+  private bigAt = -1
+  constructor(seed: number) {
+    this.rng = makeRng(seed)
+    this.dir = this.rng() < 0.5 ? 1 : -1
+  }
+  private between(a: number, b: number): number { return a + this.rng() * (b - a) }
+  private bigFits(b: Battle, me: Unit, gap: number): boolean {
+    const id = b.currentMoves(me).big
+    if (!id) return false
+    const g = gapRange(b.move(id), b.form(me).radius)
+    return me.energy >= b.move(id).cost && gap >= g.min && gap <= g.max - 4
+  }
+  think(b: Battle, me: Unit): Input {
+    const foe = b.target(me)
+    if (me.hp <= 0 || !foe) return NO_INPUT
+    const fa = foe.action
+    this.seen.push(fa.type === 'move' ? { moveId: fa.moveId, serial: fa.serial, t: fa.t } : { moveId: null, serial: 0, t: 0 })
+    if (this.seen.length > 40) this.seen.shift()
+    const old = this.seen[Math.max(0, this.seen.length - 1 - this.late)]
+    const gap = b.gap(me, foe)
+    const a = me.action
+    if (a.type === 'move' && a.serial !== this.serial) {
+      this.serial = a.serial
+      this.late = Math.round(this.between(13, 17))
+      const m = b.move(a.moveId)
+      const end = b.tick + b.totalTicks(m) - a.t
+      const stop = --this.left <= 0 || m.kind === 'big'
+      if (stop) this.left = this.rng() < 0.5 ? 1 : 2
+      this.next = end + (stop ? this.between(10, 26) : this.between(0, 4))
+    }
+    if (b.tick > this.turnAt) {
+      this.turnAt = b.tick + this.between(30, 90)
+      if (this.rng() < 0.5) this.dir *= -1
+    }
+    const goal = bandGoal(b.form(me), b.form(me).best)
+    const side = gap > 60 ? 0.8 : b.tick < this.next - 6 ? 0.9 : 0.25
+    const out = walk(me, foe, Math.abs(gap - goal) < 12 ? 0 : Math.sign(gap - goal), side * this.dir)
+
+    const big = old.moveId && b.move(old.moveId).kind === 'big' ? b.move(old.moveId) : null
+    if (big) {
+      let at = this.dodgeAt.get(old.serial)
+      if (at === undefined) {
+        const danger = this.rng() < 0.7 && gap < gapRange(big, b.form(foe).radius).max + 25
+        at = danger ? b.tick - this.late - old.t + big.windup - 5 + this.between(-3, 3) : Infinity
+        this.dodgeAt.set(old.serial, at)
+      }
+      if (b.tick >= at) {
+        this.dodgeAt.set(old.serial, Infinity)
+        return { ...walk(me, foe, 0, this.dir), dodge: true }
+      }
+      if (at - b.tick < 20) return out // よけるまでは技を出さない
+    }
+    // 殴られたら、ひるみが解ける頃に大技を押す
+    if (a.type !== 'stun') this.reeled = false
+    else if (!this.reeled) {
+      this.reeled = true
+      this.bigAt = this.rng() < 0.7 ? b.tick + Math.max(this.late, a.ticks - a.t + me.freeze - 3 + this.between(-3, 3)) : -1
+    }
+    // 大技の空振りには、大技を返す
+    if (big && a.type !== 'stun' && old.t > big.windup && b.totalTicks(big) - old.t - this.late > 2 && this.opened !== old.serial) {
+      this.opened = old.serial
+      if (this.rng() < 0.7) this.bigAt = b.tick + this.between(0, 3)
+    }
+    if (this.bigAt >= 0 && b.tick >= this.bigAt) {
+      this.bigAt = -1
+      if (this.bigFits(b, me, gap)) return { ...out, big: true }
+    }
+    if (b.tick >= this.next && a.type !== 'stun' && gap <= gapRange(b.move(b.currentMoves(me).normal), b.form(me).radius).max - 2) {
+      out.normal = true
+      this.next = b.tick + this.between(5, 10)
+    }
+    return out
+  }
+}
+
 export const BOTS: Record<string, (data: GameData, seed: number) => Brain> = {
+  /** 指の連打。1秒に4回と7回。c は回り込みながら */
+  tap4: (_, s) => new Tapper(s, { hz: 4 }),
+  tap7: (_, s) => new Tapper(s, { hz: 7 }),
+  tap4c: (_, s) => new Tapper(s, { hz: 4, circle: true }),
+  tap7c: (_, s) => new Tapper(s, { hz: 7, circle: true }),
+  /** 斜めに歩いて近づき、近くなってから連打 */
+  tap_gate: (_, s) => new Tapper(s, { hz: 4, circle: true, forward: true, from: 85 }),
+  /** 前へ歩きながら、1振りに1回ほどのゆっくりした連打 */
+  tap_slow: (_, s) => new Tapper(s, { hz: 2.5, forward: true }),
+  /** 前へ歩きながら、通常・通常・回避のくり返し */
+  tap_nnd: (_, s) => new Tapper(s, { hz: 3, forward: true, keys: 'NND' }),
+  /** 横へ回りながら、0.75秒に1回 */
+  tap_poke: (_, s) => new Tapper(s, { hz: 1.33, circle: true }),
+  player: (_, s) => new Player(s),
   /** 前へ歩きながら連打 */
   mash_in: (_, s) => new Masher(s, 'in'),
   /** 得意距離に立って連打 */
@@ -53,5 +219,5 @@ export const BOTS: Record<string, (data: GameData, seed: number) => Brain> = {
   /** 得意距離で連打し、大技だけはよける。慣れた人の連打 */
   mash_dodge: (_, s) => new Masher(s, 'best', 0.7),
   /** 「ふつう」と同じ動きとよけ方で、気力も間も気にせず通常技だけを出す */
-  mash_ai: (data, s) => new Ai({ ...data.ai.standard, normalEnergy: 0, interval: [0, 1], bigChance: 0, risk: 0.3, restBelow: 0 }, s),
+  mash_ai: (data, s) => new Ai({ ...data.ai.standard, normalEnergy: 0, interval: [0, 1], bigChance: 0, counter: 0, risk: 0.3, restBelow: 0 }, s),
 }

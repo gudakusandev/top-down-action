@@ -3,6 +3,7 @@ import { Battle, duel } from '../src/sim/battle.ts'
 import { checkData, gapRange, loadData, longestReach, nextBand, trueReach } from '../src/sim/data.ts'
 import { distToShape } from '../src/sim/shapes.ts'
 import { Ai } from '../src/sim/ai.ts'
+import { runDuel } from '../src/sim/run.ts'
 import { type Input, NO_INPUT } from '../src/sim/types.ts'
 
 const press = (p: Partial<Input>): Input => ({ ...NO_INPUT, ...p })
@@ -29,6 +30,118 @@ describe('データ', () => {
         expect(m.power / h).toBeGreaterThan(0.33)
         expect(m.power / h).toBeLessThan(0.55)
       }
+    }
+  })
+})
+
+describe('切り返し', () => {
+  const d = loadData()
+  it('どの大技も、ひるみが解けてすぐ押せば、次にひるむ前に範囲が固まる', () => {
+    for (const m of Object.values(d.moves).filter((x) => x.kind === 'big')) expect(m.windup - m.aimLock).toBeLessThan(d.rules.stagger.guardTicks)
+  })
+  /** 右が連打し、左は殴られた後に1度だけ大技を押す。wait は、ひるみが解けてから押すまでの遅れ */
+  const reply = (wait: number): { big: boolean; landed: boolean; stopped: boolean } => {
+    const b = duel(d, 'test_near', 'test_near')
+    place(b, 20)
+    let free = -1
+    let reeled = false
+    const r = { big: false, landed: false, stopped: false }
+    while (b.tick < 200 && !r.landed && !r.stopped) {
+      const a = b.units[0].action
+      if (r.big && a.type === 'stun') r.stopped = true
+      if (a.type === 'stun') reeled = true
+      else if (reeled && free < 0) free = b.tick
+      b.step([press({ big: free >= 0 && b.tick === free + wait }), press({ normal: true })])
+      if (startMove(b) === 'slam') r.big = true
+      if (b.hits.some((h) => h.moveId === 'slam')) r.landed = true
+    }
+    return r
+  }
+  it('連打されていても、殴られた直後に押した大技は当たる', () => expect(reply(0)).toEqual({ big: true, landed: true, stopped: false }))
+  it('遅れて押した大技は、次の一発で止められる', () => expect(reply(12)).toEqual({ big: true, landed: false, stopped: true }))
+  it('敵のAIも同じ切り返しを使う。使わない設定なら、連打に負ける', () => {
+    const wins = (counter: number): number => {
+      const e = { ...d, ai: { ...d.ai, standard: { ...d.ai.standard, counter } } }
+      let n = 0
+      for (let i = 0; i < 20; i++) if (runDuel(e, { form: 'test_near', ai: 'mash_in' }, { form: 'test_near', ai: 'standard' }, i).winner === 0) n++
+      return n
+    }
+    expect(wins(d.ai.standard.counter)).toBeLessThanOrEqual(5)
+    expect(wins(0)).toBeGreaterThanOrEqual(10)
+  })
+})
+
+describe('連打', () => {
+  const d = loadData()
+  const wins = (me: string, bot: string, foe: string, ai = 'standard'): number => {
+    let n = 0
+    for (let i = 0; i < 40; i++) if (runDuel(d, { form: me, ai: bot }, { form: foe, ai }, i).winner === 0) n++
+    return n
+  }
+  /** 40回のうち、勝ってよい回数。直す前は、近→近 27、近→遠 32以上、遠→近 37、遠→遠 9 ほど勝てた */
+  it.each([
+    ['test_near', 'tap4', 'test_near', 10], ['test_near', 'tap7', 'test_near', 10], ['test_near', 'tap_gate', 'test_near', 20],
+    ['test_near', 'tap_gate', 'test_far', 22], ['test_near', 'tap_slow', 'test_far', 20], ['test_near', 'tap_nnd', 'test_far', 24],
+    ['test_far', 'tap4', 'test_near', 21], ['test_far', 'tap7', 'test_near', 20], ['test_far', 'tap_gate', 'test_near', 20],
+    ['test_far', 'tap4', 'test_far', 5], ['test_far', 'tap7', 'test_far', 5],
+  ])('%s の %s は、%s の「ふつう」に %i 回を超えて勝てない', (me, bot, foe, most) => expect(wins(me, bot, foe)).toBeLessThanOrEqual(most))
+})
+
+describe('敵の考え方', () => {
+  const d = loadData()
+  /** 1人目がAI。2人目は動きを手で決める */
+  const scene = (form: string, foe: string, gap: number, ai = 'standard'): { b: Battle; brain: Ai } => {
+    const b = duel(d, form, foe)
+    place(b, gap)
+    return { b, brain: new Ai(d.ai[ai], 3) }
+  }
+  it('相手が技を出しても、反応の遅れの間は動きが変わらない', () => {
+    const run = (at: number): string[] => {
+      const { b, brain } = scene('test_far', 'test_near', 60)
+      const log: string[] = []
+      for (let t = 0; t < 40; t++) {
+        // 位置は今のものが見えるので、その場で構える大技で確かめる
+        log.push(JSON.stringify(brain.think(b, b.units[0])))
+        b.units[0].energy = 0
+        b.units[1].energy = 100
+        if (t === at) b.step([NO_INPUT, press({ big: true })])
+        else b.step([])
+      }
+      return log
+    }
+    const calm = run(-1)
+    const acted = run(10)
+    const first = acted.findIndex((v, i) => v !== calm[i])
+    expect(first).toBeGreaterThan(10 + d.ai.standard.reaction)
+  })
+  /** ひるみが解けた直後に何を押すか。walk は相手の歩き方 */
+  const answer = (form: string, foe: string, gap: number, walk: Partial<Input>): string => {
+    const tally: Record<string, number> = {}
+    for (let seed = 0; seed < 20; seed++) {
+      const b = duel(d, form, foe)
+      const brain = new Ai(d.ai.standard, seed)
+      place(b, gap)
+      for (let t = 0; t < 40; t++) { brain.think(b, b.units[0]); b.step([NO_INPUT, press(walk)]) }
+      const g = b.gap(b.units[0], b.units[1])
+      if (Math.abs(g - gap) > 30) b.units[1].x += gap - g
+      b.units[0].action = { type: 'stun', t: 0, ticks: 3 }
+      let did = 'none'
+      for (let t = 0; t < 6 && did === 'none'; t++) { b.step([brain.think(b, b.units[0]), press(walk)]); did = startMove(b) ?? 'none' }
+      tally[did] = (tally[did] ?? 0) + 1
+    }
+    return Object.entries(tally).sort((a, b) => b[1] - a[1])[0][0]
+  }
+  it('殴られた直後は、届く大技で切り返す', () => {
+    expect(answer('test_near', 'test_near', 10, {})).toBe('slam')
+    expect(answer('test_far', 'test_near', 70, {})).toBe('pillar')
+    expect(answer('test_far', 'test_near', 130, {})).toBe('ray')
+  })
+  it('横に歩いて抜けられる相手には、細い光線で切り返さない', () => expect(answer('test_far', 'test_near', 130, { mz: 1 })).not.toBe('ray'))
+  it('「よわい」は、動かない相手を一気に倒さない', () => {
+    for (const foe of ['test_near', 'test_far']) {
+      let sec = 0
+      for (let i = 0; i < 40; i++) sec += runDuel(d, { form: 'test_near', ai: 'easy' }, { form: foe, ai: 'dummy' }, i).ticks / 60 / 40
+      expect(sec).toBeGreaterThan(9)
     }
   })
 })
