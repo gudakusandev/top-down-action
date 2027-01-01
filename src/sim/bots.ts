@@ -58,7 +58,9 @@ export interface TapStyle {
   forward?: boolean
   /** この距離に入るまで押さない。距離は0.25秒遅れて見える */
   from?: number
-  /** 押す順番。N は通常技、D は回避 */
+  /** 歩く向き。相手の方向から何度ずらすか。指定すると circle と forward は効かない */
+  angle?: number
+  /** 押す順番。N は通常技、B は大技、D は回避、_ は休み */
   keys?: string
 }
 
@@ -78,16 +80,19 @@ export class Tapper implements Brain {
   think(b: Battle, me: Unit): Input {
     const foe = b.target(me)
     if (me.hp <= 0 || !foe) return NO_INPUT
-    const { hz, circle, forward, from = Infinity, keys = 'N' } = this.how
+    const { hz, circle, forward, from = Infinity, angle, keys = 'N' } = this.how
     const gap = b.gap(me, foe)
     this.gaps.push(gap)
     if (this.gaps.length > 16) this.gaps.shift()
     const goal = bandGoal(b.form(me), b.form(me).best)
     const ahead = forward ? 1 : Math.abs(gap - goal) < 6 ? 0 : Math.sign(gap - goal)
-    const out = walk(me, foe, ahead, circle ? this.dir * (forward ? 1 : 1.5) : 0)
+    const rad = (angle ?? 0) * Math.PI / 180
+    const out = angle === undefined ? walk(me, foe, ahead, circle ? this.dir * (forward ? 1 : 1.5) : 0) : walk(me, foe, Math.cos(rad), this.dir * Math.sin(rad))
     if (b.tick >= this.next && this.gaps[0] <= from) {
-      if (keys[this.count++ % keys.length] === 'D') out.dodge = true
-      else out.normal = true
+      const key = keys[this.count++ % keys.length]
+      out.normal = key === 'N'
+      out.big = key === 'B'
+      out.dodge = key === 'D'
       this.next = b.tick + (60 / hz) * (0.8 + this.rng() * 0.4)
       if (this.rng() < 0.03) this.dir *= -1
     }
@@ -210,6 +215,14 @@ export const BOTS: Record<string, (data: GameData, seed: number) => Brain> = {
   tap_nnd: (_, s) => new Tapper(s, { hz: 3, forward: true, keys: 'NND' }),
   /** 横へ回りながら、0.75秒に1回 */
   tap_poke: (_, s) => new Tapper(s, { hz: 1.33, circle: true }),
+  /** 横へ回りながら、大技だけを押し続ける */
+  tap_big: (_, s) => new Tapper(s, { hz: 2, angle: 90, keys: 'B' }),
+  /** 斜めに近づきながら、回避・通常のくり返し */
+  tap_dive: (_, s) => new Tapper(s, { hz: 2.5, angle: 30, keys: 'DN' }),
+  /** 後ろへ下がりながら、大技を連打し、たまに通常技 */
+  tap_flee: (_, s) => new Tapper(s, { hz: 7, angle: 180, keys: 'BBBBN' }),
+  /** 相手を中心に横へ歩きながら、1秒に1回だけ撃つ */
+  tap_stroll: (_, s) => new Tapper(s, { hz: 1, angle: 90 }),
   player: (_, s) => new Player(s),
   /** 前へ歩きながら連打 */
   mash_in: (_, s) => new Masher(s, 'in'),
@@ -219,5 +232,5 @@ export const BOTS: Record<string, (data: GameData, seed: number) => Brain> = {
   /** 得意距離で連打し、大技だけはよける。慣れた人の連打 */
   mash_dodge: (_, s) => new Masher(s, 'best', 0.7),
   /** 「ふつう」と同じ動きとよけ方で、気力も間も気にせず通常技だけを出す */
-  mash_ai: (data, s) => new Ai({ ...data.ai.standard, normalEnergy: 0, interval: [0, 1], bigChance: 0, counter: 0, risk: 0.3, restBelow: 0 }, s),
+  mash_ai: (data, s) => new Ai({ ...data.ai.standard, normalEnergy: 0, hold: 0, interval: [0, 1], bigChance: 0, counter: 0, risk: 0.3, restBelow: 0 }, s),
 }

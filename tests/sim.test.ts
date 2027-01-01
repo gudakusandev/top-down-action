@@ -78,41 +78,108 @@ describe('連打', () => {
     for (let i = 0; i < 40; i++) if (runDuel(d, { form: me, ai: bot }, { form: foe, ai }, i).winner === 0) n++
     return n
   }
-  /** 40回のうち、勝ってよい回数。直す前は、近→近 27、近→遠 32以上、遠→近 37、遠→遠 9 ほど勝てた */
+  /** 40回のうち、勝ってよい回数。直す前は、近→近 25〜27(tap_gate は17)、近→遠 34〜37、遠→近 37〜38、遠→遠 10 ほど勝てた */
   it.each([
-    ['test_near', 'tap4', 'test_near', 10], ['test_near', 'tap7', 'test_near', 10], ['test_near', 'tap_gate', 'test_near', 20],
-    ['test_near', 'tap_gate', 'test_far', 22], ['test_near', 'tap_slow', 'test_far', 20], ['test_near', 'tap_nnd', 'test_far', 24],
-    ['test_far', 'tap4', 'test_near', 21], ['test_far', 'tap7', 'test_near', 20], ['test_far', 'tap_gate', 'test_near', 20],
+    ['test_near', 'tap4', 'test_near', 5], ['test_near', 'tap7', 'test_near', 5], ['test_near', 'tap_gate', 'test_near', 8],
+    ['test_near', 'tap_gate', 'test_far', 21], ['test_near', 'tap_slow', 'test_far', 21], ['test_near', 'tap_nnd', 'test_far', 21],
+    ['test_far', 'tap4', 'test_near', 21], ['test_far', 'tap7', 'test_near', 21], ['test_far', 'tap7c', 'test_near', 21],
     ['test_far', 'tap4', 'test_far', 5], ['test_far', 'tap7', 'test_far', 5],
+    ['test_near', 'tap_big', 'test_far', 16], ['test_near', 'tap_dive', 'test_far', 21], ['test_near', 'tap_flee', 'test_near', 21],
+    ['test_far', 'tap_poke', 'test_far', 23], ['test_far', 'tap_stroll', 'test_far', 23],
   ])('%s の %s は、%s の「ふつう」に %i 回を超えて勝てない', (me, bot, foe, most) => expect(wins(me, bot, foe)).toBeLessThanOrEqual(most))
 })
 
 describe('敵の考え方', () => {
   const d = loadData()
   /** 1人目がAI。2人目は動きを手で決める */
-  const scene = (form: string, foe: string, gap: number, ai = 'standard'): { b: Battle; brain: Ai } => {
+  const scene = (form: string, foe: string, gap: number, ai = 'standard', seed = 3): { b: Battle; brain: Ai } => {
     const b = duel(d, form, foe)
     place(b, gap)
-    return { b, brain: new Ai(d.ai[ai], 3) }
+    return { b, brain: new Ai(d.ai[ai], seed) }
   }
-  it('相手が技を出しても、反応の遅れの間は動きが変わらない', () => {
-    const run = (at: number): string[] => {
-      const { b, brain } = scene('test_far', 'test_near', 60)
+  /** この1コマだけ、1人に大技を押させる */
+  const slam = (b: Battle, id = 1): Input[] => b.units.map((u) => press({ big: u.id === id }))
+  const set = (b: Battle, action: Battle['units'][0]['action']): Input[] => { b.units[1].action = action; return [] }
+  it.each<[string, string, number, (b: Battle) => Input[], (b: Battle) => Input[]]>([
+    ['構え始めた', 'test_far', 0, () => [], (b) => slam(b)],
+    ['構えをやめた', 'test_far', 100, (b) => slam(b), (b) => set(b, { type: 'idle' })],
+    ['ひるんだ', 'test_near', 100, () => [], (b) => set(b, { type: 'stun', t: 0, ticks: 60 })],
+  ])('相手が%sとき、反応の遅れの間は動きが変わらない', (_, form, energy, before, change) => {
+    const at = 30
+    const late: number[] = []
+    for (let seed = 0; seed < 60; seed++) {
+      // 位置は今のものが見えるので、その場で動かない相手で確かめる
+      const run = (changes: boolean): string[] => {
+        const b = duel(d, form, 'test_near')
+        place(b, 20)
+        const brain = new Ai({ ...d.ai.standard, bigChance: 0.6 }, seed)
+        const log: string[] = []
+        for (let t = 0; t < 60; t++) {
+          b.units[0].energy = energy
+          log.push(JSON.stringify(brain.think(b, b.units[0])))
+          b.step(t === at - 12 ? before(b) : t === at && changes ? change(b) : [])
+        }
+        return log
+      }
+      const calm = run(false)
+      const first = run(true).findIndex((v, i) => v !== calm[i])
+      if (first >= 0) late.push(first - at)
+    }
+    expect(late.length).toBeGreaterThan(5)
+    expect(Math.min(...late)).toBeGreaterThan(d.ai.standard.reaction)
+  })
+  it('狙う相手が替わっても、反応の遅れの間は構えに気づかない', () => {
+    const first = (at: number): string[] => {
+      const b = new Battle(d, [{ team: 0, formId: 'test_far', x: 0, z: 0 }, { team: 1, formId: 'test_near', x: 150, z: 0 }, { team: 1, formId: 'test_near', x: -48, z: 0 }])
+      const brain = new Ai({ ...d.ai.standard, dodgeSkill: 1 }, 5)
       const log: string[] = []
       for (let t = 0; t < 40; t++) {
-        // 位置は今のものが見えるので、その場で構える大技で確かめる
-        log.push(JSON.stringify(brain.think(b, b.units[0])))
         b.units[0].energy = 0
-        b.units[1].energy = 100
-        if (t === at) b.step([NO_INPUT, press({ big: true })])
-        else b.step([])
+        b.units[0].targetId = t < 20 ? 1 : 2
+        log.push(JSON.stringify(brain.think(b, b.units[0])))
+        b.step(t === at ? slam(b, 2) : [])
       }
       return log
     }
-    const calm = run(-1)
-    const acted = run(10)
-    const first = acted.findIndex((v, i) => v !== calm[i])
-    expect(first).toBeGreaterThan(10 + d.ai.standard.reaction)
+    const calm = first(-1)
+    const seen = first(18).findIndex((v, i) => v !== calm[i])
+    expect(seen === -1 || seen >= 20 + d.ai.standard.reaction).toBe(true)
+  })
+  it('殴られてから切り返すまでに、反応の遅れを挟む', () => {
+    let fastest = Infinity
+    for (let seed = 0; seed < 20; seed++) {
+      const b = duel(d, 'test_near', 'test_far', 70)
+      const brain = new Ai({ ...d.ai.standard, counter: 1 }, seed)
+      let hurt = -1
+      let last: unknown = null
+      for (let t = 0; t < 600 && b.winner === null; t++) {
+        b.step([brain.think(b, b.units[0]), press({ normal: b.tick % 15 === 0 })])
+        const start = startMove(b)
+        if (start && hurt >= 0) { fastest = Math.min(fastest, b.tick - hurt); hurt = -1 }
+        const a = b.units[0].action
+        if (a.type === 'stun' && a !== last) hurt = b.tick
+        last = a
+      }
+    }
+    expect(fastest).toBeGreaterThanOrEqual(d.ai.standard.reaction)
+  })
+  it('同じ大技をくり返すほど、よけられやすくなる', () => {
+    const taken = [0, 0]
+    for (let seed = 0; seed < 60; seed++) {
+      const { b, brain } = scene('test_near', 'test_near', 5, 'standard', seed)
+      b.step([])
+      for (let n = 0; n < 5; n++) {
+        place(b, 5)
+        b.units.forEach((u) => { u.energy = 100; u.hp = 999; u.action = { type: 'idle' }; u.staggerGuard = u.kx = u.kz = 0 })
+        const from = b.hits.length
+        for (let t = 0; t < 70; t++) {
+          const own = brain.think(b, b.units[0])
+          b.step([{ ...own, normal: false, big: false }, press({ big: t === 0 })])
+        }
+        if (n === 0 || n === 4) taken[n && 1] += b.hits.slice(from).filter((h) => h.to === 0).length
+      }
+    }
+    expect(taken[1]).toBeLessThan(taken[0] * 0.6)
   })
   /** ひるみが解けた直後に何を押すか。walk は相手の歩き方 */
   const answer = (form: string, foe: string, gap: number, walk: Partial<Input>): string => {

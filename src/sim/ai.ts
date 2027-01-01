@@ -14,6 +14,10 @@ import { distToShape } from './shapes.ts'
 interface Seen { x: number; z: number; moveId: string | null; t: number; serial: number; pose: Pose; busy: boolean; roll: boolean; energy: number }
 
 const HISTORY = 64
+/** 相手の大技を覚えている長さ(ティック) */
+const MEMORY = 900
+/** どれだけ慣れても、よける割合はここまで */
+const WARY = 0.95
 
 export class Ai {
   readonly profile: AiProfile
@@ -25,6 +29,7 @@ export class Ai {
   private waitGap = 100
   private replan = 0
   private nextAttack = 0
+  private nextEscape = 0
   private strafeDir = 1
   private strafeUntil = 0
   private resting = false
@@ -35,6 +40,10 @@ export class Ai {
   private reeled = false
   private lastHits = 0
   private lastHitTick = 0
+  private hurtTick = 0
+  /** 相手の大技を見た時刻。くり返す相手には慣れて、よけやすくなる */
+  private bigs: number[] = []
+  private lastBig = 0
   private evade: { x: number; z: number; until: number } | null = null
 
   constructor(profile: AiProfile, seed: number) {
@@ -59,7 +68,7 @@ export class Ai {
 
     const data = b.data
     const form = b.form(me)
-    const old = this.seen[Math.max(0, this.seen.length - 1 - this.profile.reaction)]
+    const old = this.past()
     const gap = b.gap(me, foe)
     const ex = me.energy / data.rules.energy.max
 
@@ -68,6 +77,7 @@ export class Ai {
       const mine = fresh.some((h) => h.from === me.id && b.units[h.to].team !== me.team) && !fresh.some((h) => h.to === me.id) // 相打ちは数えない
       this.lastHits = b.hits.length
       this.lastHitTick = b.tick
+      if (me.action.type === 'stun' && fresh.some((h) => h.to === me.id)) this.hurtTick = b.tick
       // 自分の技が当たったら、間を置かずに次を出す。当たったと気づくのは反応の遅れの後
       if (mine && this.rng() < this.profile.follow) {
         const a = me.action
@@ -97,15 +107,23 @@ export class Ai {
     } else {
       this.evade = null
       this.steer(b, me, foe, gap, out)
+      if (me.action.type === 'idle' && !this.back) this.escape(b, me, foe, gap, out)
     }
 
     // 攻撃
     if (me.action.type === 'stun') this.reeled = true
     else if (this.reeled) { this.reeled = false; this.back = this.rng() < this.profile.counter }
     if (me.staggerGuard === 0) this.back = false
-    const ready = this.back || (!this.evade && b.tick >= this.nextAttack)
+    // 殴られたと気づくのも、反応の遅れの後
+    const ready = this.back ? b.tick >= this.hurtTick + this.profile.reaction : !this.evade && b.tick >= this.nextAttack
     if (me.action.type === 'idle' && !out.dodge && ready) this.attack(b, me, foe, old, gap, ex, out)
     return out
+  }
+
+  /** 反応の遅れの分だけ前の相手。見始めたばかりなら、まだ何をしているか分からない */
+  private past(): Seen {
+    const i = this.seen.length - 1 - this.profile.reaction
+    return i >= 0 ? this.seen[i] : { ...this.seen[0], moveId: null, t: 0, serial: 0, busy: false, roll: false }
   }
 
   private look(b: Battle, foe: Unit): void {
@@ -124,10 +142,11 @@ export class Ai {
   }
 
   /** 1つの危険につき1回だけ、避けるかどうかを決める */
-  private judge(key: string): boolean {
+  private judge(key: string, extra = 0): boolean {
     let v = this.judged.get(key)
     if (v === undefined) {
-      v = this.rng() < this.profile.dodgeSkill
+      const skill = this.profile.dodgeSkill
+      v = this.rng() < Math.max(skill, Math.min(WARY, skill + extra))
       if (this.judged.size > 200) this.judged.clear()
       this.judged.set(key, v)
     }
@@ -148,11 +167,17 @@ export class Ai {
     // 相手の予備動作。見えているのは少し前の姿なので、その分を足して残り時間を見積もる
     if (old.moveId) {
       const m = b.move(old.moveId)
+      if (m.kind === 'big' && old.serial !== this.lastBig) {
+        this.lastBig = old.serial
+        this.bigs = this.bigs.filter((t) => b.tick - t < MEMORY)
+        this.bigs.push(b.tick)
+      }
+      const extra = m.kind === 'big' ? this.profile.habit * (this.bigs.length - 1) : 0
       const left = m.windup - (old.t + this.profile.reaction)
       if (left > -m.active && m.shape.type !== 'shot' && me.action.type === 'idle') {
         const pose = old.pose
         const d = distToShape(m.shape, pose, me.x, me.z)
-        if (d < r + 4 && this.judge(`m${old.serial}`)) {
+        if (d < r + 4 && this.judge(`m${old.serial}`, extra)) {
           const speed = b.form(me).stats.speed / 60
           const dir = this.exitDir(b, me, (x, z) => distToShape(m.shape, pose, x, z), r)
           const walk = (r + 4 - d + dir.need) / speed
@@ -271,6 +296,26 @@ export class Ai {
     out.mz = mz
   }
 
+  /** 苦手な距離まで近づかれたら、回避で抜け出す。壁ぎわでは横へ抜ける */
+  private escape(b: Battle, me: Unit, foe: Unit, gap: number, out: Input): void {
+    if (me.band !== b.form(me).worst || gap > this.wantGap - 24 || b.tick < this.nextEscape) return
+    this.nextEscape = b.tick + 20
+    if (me.energy < b.data.rules.dodge.cost * 2 || this.rng() >= this.profile.dashOut) return
+    const away = Math.atan2(me.z - foe.z, me.x - foe.x)
+    const far = b.data.rules.arenaRadius - b.form(me).radius
+    for (const turn of [0.5, -0.5, 1.2, -1.2]) {
+      const a = away + turn * this.strafeDir
+      const x = Math.cos(a)
+      const z = Math.sin(a)
+      const d = b.data.rules.dodge.distance
+      if (Math.hypot(me.x + x * d, me.z + z * d) > far) continue
+      out.dodge = true
+      out.mx = x
+      out.mz = z
+      return
+    }
+  }
+
   /** 相手が歩いて離れていく速さ(1ティックあたり)。見えているのは反応の遅れの分だけ前の動き。踏み込みや回避の勢いは続かないので、歩く速さまでとみなす */
   private recede(b: Battle, me: Unit, foe: Unit): number {
     const i = this.seen.length - 1 - this.profile.reaction
@@ -349,7 +394,10 @@ export class Ai {
       this.nextAttack = Math.max(this.nextAttack, b.tick + 6 + this.rng() * 10)
       return
     }
-    if ((this.back || ex >= this.profile.normalEnergy && !this.resting) && inside(n, 2)) {
+    // 横へ歩いてよけ続ける相手には、弾を無駄に撃たず、気力を溜めて1発の威力を上げてから撃つ
+    const wide = n.shape.type !== 'shot' || this.sway(me, foe) * (n.aimLock + flyTicks(n, gap)) < n.shape.radius + b.form(foe).radius
+    const need = wide ? this.profile.normalEnergy : Math.max(this.profile.normalEnergy, this.profile.hold)
+    if ((this.back || ex >= need && !this.resting) && inside(n, 2)) {
       out.normal = true
       this.back = false
       this.nextAttack = b.tick + b.totalTicks(n) + this.wait()

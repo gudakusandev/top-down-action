@@ -1,6 +1,7 @@
-// AI同士を自動対戦させて、勝率を表で出す。使い方: npm run autobattle -- [1組あたりの回数]
+// AI同士を自動対戦させて、勝率を表で出す。使い方: npm run autobattle -- [1組あたりの回数] [--only=題の一部] [--sweep]
 import { checkData, loadData } from '../src/sim/data.ts'
 import { type Side, runDuel } from '../src/sim/run.ts'
+import { BOTS, Tapper } from '../src/sim/bots.ts'
 
 const N = Number(process.argv.slice(2).find((v) => /^\d+$/.test(v)) ?? 400)
 const data = loadData()
@@ -45,7 +46,7 @@ rows.push(['AIの強さ', [
 
 const versus = (bots: string[], ai: string): [Side, Side][] => bots
   .flatMap((m) => [near, far].flatMap((me) => [near, far].map((foe): [Side, Side] => [me(m), foe(ai)])))
-const taps = ['tap4', 'tap7', 'tap4c', 'tap7c', 'tap_gate', 'tap_slow', 'tap_nnd', 'tap_poke']
+const taps = ['tap4', 'tap7', 'tap4c', 'tap7c', 'tap_gate', 'tap_slow', 'tap_nnd', 'tap_poke', 'tap_big', 'tap_dive', 'tap_flee', 'tap_stroll']
 const mash = ['mash_in', 'mash_best', 'mash_mid', 'mash_dodge', 'mash_ai']
 for (const [ai, name] of [['easy', 'よわい'], ['standard', 'ふつう'], ['strong', '手強い']]) {
   rows.push([`指の連打で「${name}」に勝てるか`, versus(taps, ai)])
@@ -56,6 +57,38 @@ const only = process.argv.find((v) => v.startsWith('--only='))?.slice(7)
 if (only) rows.splice(0, rows.length, ...rows.filter(([t]) => t.includes(only)))
 
 const t0 = performance.now()
+
+// 相手を見ない打ち方を総当たりし、組ごとに「ふつう」への勝率を出す
+if (process.argv.includes('--sweep')) {
+  rows.length = 0
+  const froms = [Infinity, 55, 65, 75, 80, 85, 90, 95, 105]
+  for (const [me, foe] of [[near, near], [near, far], [far, near], [far, far]]) {
+    let best = { rate: 0, how: '' }
+    console.log(`\n### ${label(me('連打'))} → ${label(foe('standard'))}\n\n| 打ち方 | ${froms.map((f) => (f === Infinity ? '最初から' : `${f}から`)).join(' | ')} |\n|---|${froms.map(() => '---|').join('')}`)
+    for (const circle of [false, true]) for (const hz of [1, 1.5, 2, 3, 4, 5.5, 7]) {
+      const name = `${circle ? '横回り' : '前進'} 1秒に${hz}回`
+      console.log(`| ${name} | ${froms.map((from) => {
+        // 遠距離型は、前に歩き続けず得意距離で止まる
+        BOTS.sweep = (_, seed) => new Tapper(seed, { hz, circle, from, forward: me === near })
+        const rate = series(me('sweep'), foe('standard')).win / N
+        if (rate > best.rate) best = { rate, how: `${name}、${from === Infinity ? '最初から' : `距離${from}から`}` }
+        return pct(rate * N)
+      }).join(' | ')} |`)
+    }
+    console.log(`\n最大 ${pct(best.rate * N)}(${best.how})`)
+
+    // 大技と回避も混ぜた、決まった順番のくり返し。角度は、相手の方向から何度ずらして歩くか
+    const loops: [number, string][] = []
+    for (const keys of ['N', 'B', 'DN', 'NND', 'DNNNNN', 'NB', 'NNB', 'NNNNNB', 'BBBBN', 'BDB_']) {
+      for (const hz of [1, 2.5, 4, 7]) for (const angle of [0, 20, 40, 90, 180]) {
+        BOTS.sweep = (_, seed) => new Tapper(seed, { hz, angle, keys })
+        loops.push([series(me('sweep'), foe('standard')).win, `${keys} 1秒に${hz}回 ${angle}度`])
+      }
+    }
+    loops.sort((a, b) => b[0] - a[0])
+    console.log(`\n順番をくり返す打ち方(N 通常技、B 大技、D 回避、_ 休み)${loops.length}通りの上位: ${loops.slice(0, 6).map(([w, how]) => `${pct(w)} ${how}`).join(' / ')}`)
+  }
+}
 for (const [title, pairs] of rows) {
   console.log(`\n### ${title}\n\n| 左 | 右 | 左の勝ち | 右の勝ち | 時間切れ等 | 平均秒 | 回復停止 |\n|---|---|---|---|---|---|---|`)
   for (const [a, b] of pairs) {

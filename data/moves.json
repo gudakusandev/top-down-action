@@ -13,7 +13,7 @@
   },
   "lunge": {
     "name": "踏み込み突き", "kind": "normal", "cost": 14, "power": 6,
-    "windup": 12, "active": 4, "recovery": 27, "aimLock": 6,
+    "windup": 12, "active": 4, "recovery": 30, "aimLock": 6,
     "dash": { "max": 53, "stopGap": 10 },
     "shape": { "type": "line", "inner": 0, "outer": 43, "halfWidth": 9 },
     "stun": 13, "knock": 16, "hitstop": 5, "moveScale": 0.0
@@ -32,7 +32,7 @@
     "stun": 8, "knock": 6, "hitstop": 3, "moveScale": 0.4
   },
   "shove": {
-    "name": "払いのけ", "kind": "normal", "cost": 9, "power": 6,
+    "name": "払いのけ", "kind": "normal", "cost": 9, "power": 7,
     "windup": 8, "active": 3, "recovery": 16, "aimLock": 2,
     "shape": { "type": "arc", "inner": 0, "outer": 51, "halfAngle": 65 },
     "stun": 12, "knock": 52, "hitstop": 4, "moveScale": 0.35
@@ -57,7 +57,7 @@
   },
   "ray": {
     "name": "細い光線", "kind": "big", "cost": 50, "power": 58,
-    "windup": 46, "active": 8, "recovery": 34, "aimLock": 22,
+    "windup": 46, "active": 8, "recovery": 46, "aimLock": 22,
     "shape": { "type": "line", "inner": 84, "outer": 188, "halfWidth": 7 },
     "stun": 28, "knock": 26, "hitstop": 10, "moveScale": 0.15
   }

@@ -17,7 +17,7 @@ export const SCENES: Record<string, Scene> = {
   own_big: { self: 'test_near', foe: 'test_far', gap: 26, energy: [90, 60], ticks: 46, act: (t) => [{ big: t === 20 }, {}] },
   both_big: { self: 'test_far', foe: 'test_near', gap: 70, energy: [90, 90], ticks: 54, act: (t) => [{ big: t === 20 }, { big: t === 21 }] },
   swings: { self: 'test_near', foe: 'test_near', gap: 34, energy: [70, 70], ticks: 37, act: (t) => [{ normal: t === 30 }, { normal: t === 30 }] },
-  big_short: { self: 'test_near', foe: 'test_far', gap: 94, energy: [90, 60], ticks: 40, act: () => [{}, {}] },
+  big_short: { self: 'test_near', foe: 'test_far', gap: 42, energy: [90, 60], ticks: 40, act: () => [{}, {}] },
   just: { self: 'test_far', foe: 'test_near', gap: 30, energy: [60, 90], ticks: 59, act: (t) => [{ dodge: t === 50, mz: t >= 50 ? 1 : 0, mx: t >= 50 ? 0.4 : 0 }, { big: t === 20 }] },
   low: { self: 'test_near', foe: 'test_far', gap: 70, energy: [40, 60], hp: [0.24, 0.62], ticks: 40, act: () => [{}, {}] },
   apart: { self: 'test_far', foe: 'test_far', gap: 222, energy: [35, 60], ticks: 40, act: () => [{}, {}] },

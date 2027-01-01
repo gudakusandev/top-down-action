@@ -75,6 +75,8 @@ export interface AiProfile {
   dodgeSkill: number
   interval: number[]
   normalEnergy: number
+  /** 横へ歩いてよけ続ける相手に弾を撃つのに要る気力。normalEnergy の方が大きければ、そちらを使う */
+  hold: number
   bigEnergy: number
   bigChance: number
   risk: number
@@ -84,10 +86,14 @@ export interface AiProfile {
   strafe: number
   /** 遠いとき、回避で距離を詰める割合 */
   dashIn: number
+  /** 苦手な距離まで近づかれたとき、回避で抜け出す割合(約0.3秒ごとに判断) */
+  dashOut: number
   /** ひるみが解けた直後に切り返す割合。大技が届けば大技、届かなければ通常技 */
   counter: number
   /** 自分の技が当たったとき、間を置かずに続ける割合 */
   follow: number
+  /** 相手が大技をくり返すたびに、よける割合へ足す量(15秒で忘れる) */
+  habit: number
 }
 
 export interface GameData {
