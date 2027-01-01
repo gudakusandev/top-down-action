@@ -4,7 +4,7 @@
     "size": "medium",
     "radius": 14,
     "cost": 35,
-    "stats": { "hp": 140, "speed": 112, "power": 1.0, "regen": 13 },
+    "stats": { "hp": 132, "speed": 112, "power": 1.0, "regen": 13 },
     "best": "near",
     "worst": "far",
     "bands": { "near": 44, "mid": 98, "far": 150 },

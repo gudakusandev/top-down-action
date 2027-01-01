@@ -44,6 +44,16 @@
 - プレイヤーもAIも、同じ `Input` だけで動かす。AIは型の名前を見て分岐しない
 - 表示は、1つ前と今の状態の間をつないで描く
 
+## 確かめ方
+
+| 命令 | 中身 |
+|---|---|
+| `npm test` | 計算部分の試験 |
+| `npm run autobattle -- 200` | AI同士の自動対戦。1組あたりの回数を渡す |
+| `npm run build` | 1つのHTML(`dist/index.html`)にまとめる |
+| `npm run shots` | 場面ごとのスクリーンショット(先に build) |
+| `npm run touch` | 指の操作を流して確認(先に build) |
+
 ## データ
 
 | ファイル | 中身 |

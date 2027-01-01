@@ -107,7 +107,7 @@ export class Battle {
   /** inputs は個体の番号順。足りない分は無入力 */
   step(inputs: Input[]): void {
     this.events = []
-    if (this.over) return
+    if (this.over) { this.settle(); return }
     this.tick++
     for (const u of this.units) { u.px = u.x; u.pz = u.z; u.pfacing = u.facing }
     for (const u of this.units) if (u.hp > 0) this.readButtons(u, inputs[u.id] ?? NO_INPUT)
@@ -118,6 +118,18 @@ export class Battle {
     this.updateRanges(false)
     this.regen()
     this.checkEnd()
+  }
+
+  /** 決着の後。倒れる動きと、出しかけの技の終わりだけを進める。もう何も当たらない */
+  private settle(): void {
+    for (const u of this.units) {
+      u.px = u.x
+      u.pz = u.z
+      u.pfacing = u.facing
+      this.advance(u, NO_INPUT)
+      this.keepInArena(u)
+    }
+    this.shots = []
   }
 
   private readButtons(u: Unit, input: Input): void {

@@ -35,7 +35,7 @@
     "name": "払いのけ", "kind": "normal", "cost": 9, "power": 5,
     "windup": 8, "active": 3, "recovery": 16, "aimLock": 2,
     "shape": { "type": "arc", "inner": 0, "outer": 51, "halfAngle": 65 },
-    "stun": 12, "knock": 48, "hitstop": 4, "moveScale": 0.35
+    "stun": 12, "knock": 56, "hitstop": 4, "moveScale": 0.35
   },
   "spark_shot": {
     "name": "光の粒", "kind": "normal", "cost": 12, "power": 8,

@@ -1,0 +1,381 @@
+import * as THREE from 'three'
+import type { Battle } from '../sim/battle.ts'
+import type { Band, GameData, Move, SimEvent, Unit } from '../sim/types.ts'
+import { BANDS } from '../sim/types.ts'
+import { gapRange } from '../sim/data.ts'
+import { clamp, lerp } from '../sim/math.ts'
+import { COLORS, color, groundMaterial, lineMat, overlay } from './materials.ts'
+import { Body } from './body.ts'
+import { Edge, type Pairs, Strip, arcPairs, shapePairs } from './strip.ts'
+import { Particles } from './particles.ts'
+
+const ALLY = color(COLORS.ally)
+const ENEMY = color(COLORS.enemy)
+const TEXT = color(COLORS.text)
+const DANGER = color(COLORS.danger)
+const DUST = color(COLORS.ground[7])
+/** 射程の線を引く広がり(片側) */
+const FAN = 0.62
+/** 右下のボタンに相手が隠れにくいように、戦いを少し左へ寄せる(画素) */
+const BUTTON_SIDE = 12
+
+/** 1体ぶんの表示 */
+class UnitView {
+  body: Body
+  ringBack: Strip
+  ring: Strip
+  ringThrough: Strip
+  zone: Strip
+  edges: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>[] = []
+  danger: Strip
+  dangerFill: Strip
+  dangerEdge: Edge
+  swing: Strip
+  swingLife = 0
+  swingFull = 1
+  energy = 1
+  bandGlow = 0
+  constructor(scene: THREE.Scene, body: Body, team: THREE.Color) {
+    this.body = body
+    this.ringBack = new Strip(overlay(COLORS.ground[0], 0.75), 4)
+    this.ring = new Strip(overlay(team, 1), 5)
+    this.ringThrough = new Strip(overlay(team, 0.3, true), 5)
+    this.zone = new Strip(overlay(team, 0.1), 2)
+    this.danger = new Strip(overlay(DANGER, 0.3), 6)
+    this.dangerFill = new Strip(overlay(DANGER, 0.5), 7)
+    this.dangerEdge = new Edge(lineMat(DANGER), 8)
+    this.swing = new Strip(overlay(TEXT, 0.8), 9)
+    scene.add(body.group, this.ringBack.mesh, this.ring.mesh, this.ringThrough.mesh, this.zone.mesh, this.danger.mesh, this.dangerFill.mesh, this.dangerEdge.line, this.swing.mesh)
+    for (let i = 0; i < 3; i++) {
+      const pts: THREE.Vector3[] = []
+      for (let k = 0; k <= 40; k++) { const a = -FAN + (k / 40) * FAN * 2; pts.push(new THREE.Vector3(Math.cos(a), 0, Math.sin(a))) }
+      const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineMat(team, 0.5))
+      l.renderOrder = 3
+      l.frustumCulled = false
+      this.edges.push(l)
+      scene.add(l)
+    }
+  }
+}
+
+export class View {
+  private renderer: THREE.WebGLRenderer
+  private scene = new THREE.Scene()
+  private camera = new THREE.OrthographicCamera(-240, 240, 135, -135, 1, 1600)
+  private data: GameData
+  private canvas: HTMLCanvasElement
+  private units: UnitView[] = []
+  private shots = new Map<number, THREE.Group>()
+  private shotMats: Record<number, THREE.MeshBasicMaterial>
+  private coreMat = new THREE.MeshBasicMaterial({ color: TEXT })
+  private shotShadow = overlay(COLORS.ground[0], 0.7)
+  /** 使い回す材質。対戦ごとに捨てない */
+  private shared = new Set<unknown>()
+  private particles = new Particles()
+  private columns: { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; life: number; full: number }[] = []
+  private selfId = 0
+  private camX = 0
+  private camZ = 0
+  private shake = 0
+  private time = 0
+  private sin: number
+  private cos: number
+  width = 480
+  height = 270
+  /** 描画の1画素が、画面の何cssピクセルか */
+  cssScale = 1
+
+  constructor(canvas: HTMLCanvasElement, data: GameData) {
+    this.canvas = canvas
+    this.data = data
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
+    this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace
+    this.renderer.setPixelRatio(1)
+    this.renderer.setClearColor(color(COLORS.ground[0]))
+    const p = (data.rules.view.pitchDeg * Math.PI) / 180
+    this.sin = Math.sin(p)
+    this.cos = Math.cos(p)
+    this.camera.rotation.x = -p
+    this.shotMats = { 0: new THREE.MeshBasicMaterial({ color: ALLY }), 1: new THREE.MeshBasicMaterial({ color: ENEMY }) }
+    for (const m of [this.shotMats[0], this.shotMats[1], this.coreMat, this.shotShadow]) this.shared.add(m)
+  }
+
+  /** 整数倍で拡大できる、いちばん大きい倍率を選ぶ。余った横幅は背景を広げる */
+  resize(cssW: number, cssH: number, dpr: number): void {
+    const v = this.data.rules.view
+    const scale = Math.max(1, Math.floor((cssH * dpr) / v.minViewHeight))
+    this.width = Math.min(v.maxViewWidth, Math.ceil((cssW * dpr) / scale))
+    this.height = Math.ceil((cssH * dpr) / scale)
+    this.width += this.width % 2
+    this.height += this.height % 2
+    this.cssScale = scale / dpr
+    this.renderer.setSize(this.width, this.height, false)
+    const s = this.canvas.style
+    s.width = `${this.width * this.cssScale}px`
+    s.height = `${this.height * this.cssScale}px`
+    s.left = `${Math.round(((cssW - this.width * this.cssScale) / 2) * dpr) / dpr}px`
+    s.top = `${Math.round(((cssH - this.height * this.cssScale) / 2) * dpr) / dpr}px`
+    Object.assign(this.camera, { left: -this.width / 2, right: this.width / 2, top: this.height / 2, bottom: -this.height / 2 })
+    this.camera.updateProjectionMatrix()
+  }
+
+  reset(b: Battle, selfId: number): void {
+    this.scene.remove(this.particles.points)
+    this.scene.traverse((o) => {
+      if (!(o instanceof THREE.Mesh || o instanceof THREE.Line)) return
+      o.geometry.dispose()
+      if (!this.shared.has(o.material)) o.material.dispose()
+    })
+    this.scene.clear()
+    this.shots.clear()
+    this.columns = []
+    this.units = []
+    this.selfId = selfId
+    this.shake = 0
+    const R = this.data.rules.arenaRadius
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), groundMaterial(R))
+    ground.rotation.x = -Math.PI / 2
+    ground.renderOrder = -1
+    this.scene.add(ground, this.particles.points)
+    this.particles.clear()
+    const team = b.units[selfId].team
+    for (const u of b.units) this.units.push(new UnitView(this.scene, new Body(b.form(u)), u.team === team ? ALLY : ENEMY))
+    const c = this.focus(b, 1)
+    this.camX = c.x
+    this.camZ = c.z
+  }
+
+  private focus(b: Battle, alpha: number): { x: number; z: number } {
+    const s = b.units[this.selfId]
+    const t = b.units[s.targetId] ?? s
+    const sx = lerp(s.px, s.x, alpha)
+    const sz = lerp(s.pz, s.z, alpha)
+    // 自分は必ず画面に入れる
+    const mx = this.width / 2 - 120
+    const mz = (this.height / 2 - 38) / this.sin
+    return {
+      x: clamp((sx + lerp(t.px, t.x, alpha)) / 2, sx - mx, sx + mx),
+      z: clamp((sz + lerp(t.pz, t.z, alpha)) / 2, sz - mz, sz + mz),
+    }
+  }
+
+  onEvents(b: Battle, events: SimEvent[]): void {
+    for (const e of events) {
+      if (e.type === 'active') {
+        const u = b.units[e.unit]
+        const m = b.move(e.moveId)
+        if (m.shape.type === 'shot') continue
+        const v = this.units[e.unit]
+        const pairs = shapePairs(m.shape, b.strikePose(u))
+        // 通常技は外側の刃先だけを光らせ、相手の体を塗りつぶさない
+        v.swing.set(pairs, m.kind === 'big' || m.shape.type === 'line' ? 0 : 0.68)
+        v.swingLife = v.swingFull = (m.active + (m.kind === 'big' ? 10 : 5)) / 60
+        v.swing.mesh.material.color.copy(m.kind === 'big' ? DANGER : TEXT)
+        if (m.kind === 'big') this.bigRelease(u, m, pairs)
+      } else if (e.type === 'hit') {
+        const big = b.move(e.moveId).kind === 'big'
+        this.units[e.to].body.hit(big)
+        const f = b.units[e.from]
+        this.particles.burst(e.x, 14, e.z, e.x - f.x, e.z - f.z, big ? 26 : 9, big ? 190 : 120, big ? 5 : 3, TEXT)
+        this.shake = Math.max(this.shake, big ? 6 : 1.6)
+      } else if (e.type === 'dodge') {
+        const u = b.units[e.unit]
+        this.particles.burst(u.x, 2, u.z, -(u.action.type === 'dodge' ? u.action.dx : 0), -(u.action.type === 'dodge' ? u.action.dz : 0), 7, 60, 3, DUST)
+      } else if (e.type === 'band') this.units[e.unit].bandGlow = 1
+    }
+  }
+
+  private bigRelease(u: Unit, m: Move, pairs: Pairs): void {
+    this.shake = Math.max(this.shake, 3)
+    for (let i = 0; i < 22; i++) {
+      const p = pairs[Math.floor(Math.random() * pairs.length)]
+      const k = Math.random()
+      this.particles.add(p[0] + (p[2] - p[0]) * k, 1, p[1] + (p[3] - p[1]) * k, 0, 50 + Math.random() * 70, 0, 0.3 + Math.random() * 0.25, 4, DUST, 240)
+    }
+    const s = m.shape
+    let g: THREE.BufferGeometry | null = null
+    const at = new THREE.Vector3()
+    let rot = 0
+    if (s.type === 'circle' && s.at === 'target') {
+      g = new THREE.CylinderGeometry(s.radius * 0.55, s.radius * 0.55, 130, 16, 1, true)
+      const a = u.action
+      if (a.type === 'move') at.set(a.aimX, 65, a.aimZ)
+    } else if (s.type === 'line') {
+      const r = this.data.forms[u.formId].radius
+      const from = r + 4
+      const to = r + s.outer
+      g = new THREE.BoxGeometry(to - from, 2, s.halfWidth * 1.3)
+      const mid = (from + to) / 2
+      // 地面すれすれに描き、危険色の範囲とずれて見えないようにする
+      at.set(u.x + Math.cos(u.facing) * mid, 1.5, u.z + Math.sin(u.facing) * mid)
+      rot = -u.facing
+    }
+    if (!g) return
+    const mesh = new THREE.Mesh(g, overlay(TEXT, 0.9))
+    mesh.position.copy(at)
+    mesh.rotation.y = rot
+    mesh.renderOrder = 12
+    this.scene.add(mesh)
+    this.columns.push({ mesh, life: 0.24, full: 0.24 })
+  }
+
+  /** 使っている形の数。対戦を重ねても増え続けないかの確認用 */
+  get geometries(): number { return this.renderer.info.memory.geometries }
+
+  /** ロック中の相手が画面の外にいるときの、矢印の位置(cssピクセル)。見えていれば null */
+  offscreen(b: Battle): { x: number; y: number; angle: number } | null {
+    const t = b.target(b.units[this.selfId])
+    if (!t) return null
+    const x = t.x - this.camX - BUTTON_SIDE
+    const y = (t.z - this.camZ) * this.sin
+    const hx = this.width / 2
+    const hy = this.height / 2
+    if (Math.abs(x) < hx && y < hy + 8 && y > -hy - 4) return null
+    const k = Math.min((hx - 20) / Math.abs(x || 1e-6), (hy - 20) / Math.abs(y || 1e-6))
+    return { x: (hx + x * k) * this.cssScale + this.canvas.offsetLeft, y: (hy + y * k) * this.cssScale + this.canvas.offsetTop, angle: Math.atan2(y, x) }
+  }
+
+  render(b: Battle, alpha: number, dt: number): void {
+    this.time += dt
+    const self = b.units[this.selfId]
+    const f = this.focus(b, alpha)
+    const k = 1 - Math.exp(-dt * 9)
+    this.camX += (f.x - this.camX) * k
+    this.camZ += (f.z - this.camZ) * k
+    this.shake = this.shake < 0.3 ? 0 : this.shake * Math.exp(-dt * 11)
+    // 1画素単位で動かし、移動中のちらつきを防ぐ
+    const px = Math.round(this.camX + BUTTON_SIDE + Math.sin(this.time * 71) * this.shake)
+    const py = Math.round(this.camZ * this.sin + Math.sin(this.time * 97) * this.shake * 0.7)
+    const D = 700
+    this.camera.position.set(px, D * this.sin, py / this.sin + D * this.cos)
+
+    for (const u of b.units) this.updateUnit(b, u, self, alpha, dt)
+    this.updateShots(b, self.team, alpha)
+    for (const c of this.columns) {
+      c.life -= dt
+      const q = clamp(c.life / c.full, 0, 1)
+      c.mesh.material.opacity = q > 0.5 ? 0.95 : 0.6
+      if (c.mesh.geometry.type === 'CylinderGeometry') c.mesh.scale.set(0.3 + q * 0.7, 1, 0.3 + q * 0.7)
+      else c.mesh.scale.set(1, 1, 0.2 + q * 0.8)
+      if (c.life <= 0) { this.scene.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh.material.dispose() }
+    }
+    this.columns = this.columns.filter((c) => c.life > 0)
+    this.particles.update(dt)
+    this.renderer.render(this.scene, this.camera)
+  }
+
+  private updateUnit(b: Battle, u: Unit, self: Unit, alpha: number, dt: number): void {
+    const v = this.units[u.id]
+    const form = b.form(u)
+    const x = lerp(u.px, u.x, alpha)
+    const z = lerp(u.pz, u.z, alpha)
+    const alive = u.hp > 0
+    const locked = self.targetId === u.id && alive
+    const ours = u.team === self.team
+    v.energy = lerp(v.energy, u.energy / b.data.rules.energy.max, 1 - Math.exp(-dt * 18))
+    v.body.update(u, (id) => b.move(id), alpha, dt, ours ? ALLY : ENEMY, locked, v.energy)
+
+    // 足元の輪:手前を中心に、気力の分だけ左右へ伸びる。減っても手前に残るので体に隠れない
+    const r0 = form.radius + 1.5
+    const r1 = form.radius + 5.5
+    const half = Math.PI * clamp(v.energy, 0, 1)
+    const wob = u.engaged ? 0 : 1
+    const ring = (from: number, to: number): Pairs => {
+      const p = arcPairs(0, 0, r0, r1, from, to, 60)
+      return p.map(([ix, iz, ox, oz]) => {
+        const a = Math.atan2(oz, ox)
+        const w = wob * Math.sin(a * 5 + this.time * 7) * 2.4
+        const c = Math.cos(a) * w
+        const s = Math.sin(a) * w
+        return [x + ix + c, z + iz + s, x + ox + c, z + oz + s]
+      })
+    }
+    v.ringBack.set(ring(-Math.PI, Math.PI))
+    const fill = ring(Math.PI / 2 - half, Math.PI / 2 + half)
+    v.ring.set(fill)
+    v.ringThrough.set(fill)
+    v.ring.mesh.material.opacity = wob ? 0.55 + 0.25 * Math.sin(this.time * 9) : 1
+    v.ring.mesh.visible = v.ringThrough.mesh.visible = alive && half > 0.02
+    v.ringBack.mesh.visible = alive
+
+    // 地面の線:自分とロック中の相手だけ。今の距離帯を強調する
+    const show = alive && b.target(u) !== null && (u === self || locked)
+    v.bandGlow = Math.max(0, v.bandGlow - dt * 4)
+    const t = b.units[u.targetId]
+    const dir = t ? Math.atan2(lerp(t.pz, t.z, alpha) - z, lerp(t.px, t.x, alpha) - x) : u.facing
+    const edgeOf = (band: Band): number =>
+      form.radius + (band === 'far' ? gapRange(b.move(form.moves.far.normal), form.radius).max : form.bands[band])
+    BANDS.forEach((band, i) => {
+      const l = v.edges[i]
+      const now = band === u.band
+      l.visible = show
+      l.position.set(x, 0, z)
+      l.rotation.y = -dir
+      l.scale.setScalar(edgeOf(band))
+      l.material.opacity = now ? (u.outOfRange ? 0.55 : 1) : ours ? 0.3 : 0.2
+    })
+    const i = BANDS.indexOf(u.band)
+    // 面を塗るのは自分だけ。相手の側は線だけにして、地面をうるさくしない
+    v.zone.mesh.visible = show && ours && !u.outOfRange
+    if (v.zone.mesh.visible) {
+      v.zone.set(arcPairs(x, z, i === 0 ? form.radius + 6 : edgeOf(BANDS[i - 1]), edgeOf(u.band), dir - FAN, dir + FAN, 32))
+      v.zone.mesh.material.opacity = 0.11 + v.bandGlow * 0.16
+    }
+
+    // 危険色:大技の予備動作から、当たり終わるまで
+    const a = u.action
+    const m = a.type === 'move' ? b.move(a.moveId) : null
+    const warn = a.type === 'move' && m!.kind === 'big' && a.t <= m!.windup + m!.active
+    v.danger.mesh.visible = v.dangerFill.mesh.visible = v.dangerEdge.line.visible = warn
+    if (warn && a.type === 'move' && m) {
+      const pairs = shapePairs(m.shape, b.strikePose(u))
+      v.danger.set(pairs)
+      v.dangerFill.set(pairs, 0, clamp(a.t / m.windup, 0.02, 1))
+      v.dangerEdge.set(pairs)
+      v.danger.mesh.material.opacity = a.aimed ? 0.42 : 0.24
+      v.dangerFill.mesh.material.opacity = a.aimed ? 0.6 : 0.4
+    }
+
+    v.swingLife -= dt
+    v.swing.mesh.visible = v.swingLife > 0
+    if (v.swingLife > 0) v.swing.mesh.material.opacity = clamp(v.swingLife / v.swingFull, 0, 1) > 0.5 ? 0.75 : 0.35
+  }
+
+  private updateShots(b: Battle, team: number, alpha: number): void {
+    const seen = new Set<number>()
+    for (const s of b.shots) {
+      seen.add(s.id)
+      let g = this.shots.get(s.id)
+      const m = b.move(s.moveId)
+      const r = m.shape.type === 'shot' ? m.shape.radius : 4
+      const mat = this.shotMats[s.team === team ? 0 : 1]
+      if (!g) {
+        g = new THREE.Group()
+        // 速い技ほど細長く描く。幅は当たる幅と同じ
+        const long = m.shape.type === 'shot' ? clamp(m.shape.speed / 110, 1, 3.4) : 1
+        const shell = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), mat)
+        const core = new THREE.Mesh(new THREE.SphereGeometry(r * 0.62, 8, 6), this.coreMat)
+        shell.scale.x = core.scale.x = long
+        shell.position.y = core.position.y = 11
+        core.position.y += 3
+        core.position.z += 2
+        const sh = new THREE.Mesh(new THREE.CircleGeometry(r, 12), this.shotShadow)
+        sh.rotation.x = -Math.PI / 2
+        sh.scale.x = long
+        sh.renderOrder = 10
+        g.add(shell, core, sh)
+        g.rotation.y = -Math.atan2(s.dz, s.dx)
+        this.scene.add(g)
+        this.shots.set(s.id, g)
+      }
+      g.position.set(lerp(s.px, s.x, alpha), 0, lerp(s.pz, s.z, alpha))
+      if (Math.random() < 0.5) this.particles.add(g.position.x, 11, g.position.z, 0, 0, 0, 0.16, r * 0.7, mat.color)
+    }
+    for (const [id, g] of this.shots) {
+      if (seen.has(id)) continue
+      this.scene.remove(g)
+      for (const c of g.children) (c as THREE.Mesh).geometry.dispose()
+      this.shots.delete(id)
+    }
+  }
+}

@@ -9,7 +9,8 @@
     "check": "tsc --noEmit",
     "test": "vitest run",
     "autobattle": "node scripts/autobattle.ts",
-    "shots": "node scripts/shots.mjs"
+    "shots": "node scripts/shots.mjs",
+    "touch": "node scripts/touch.mjs"
   },
   "dependencies": {
     "three": "0.188.0"

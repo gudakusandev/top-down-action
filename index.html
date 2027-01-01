@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>ヨモリ</title>
+<meta name="claude:search" content="見下ろし型の対戦アクションゲーム「ヨモリ」(仮題)の第1段階の試作。スマホを横に持ち、左手で移動、右手の4つのボタンで戦う。相手との距離で出る技が変わり、近距離型と遠距離型の1対1を遊べる。値を変えて試す調整画面つき。">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0a0e13">
+</head>
+<body>
+<div id="stage">
+  <canvas id="view" aria-label="対戦の画面"></canvas>
+  <div id="hud" hidden>
+    <div class="bars self"><div class="head"><span class="name"></span><div class="bands"><span></span><span></span><span></span></div></div><div class="hp"><b></b><i></i></div><div class="en"><i></i></div></div>
+    <div class="bars foe"><div class="head"><span class="name"></span><div class="bands"><span></span><span></span><span></span></div></div><div class="hp"><b></b><i></i></div><div class="en"><i></i></div></div>
+    <div class="arrow"></div>
+  </div>
+  <div id="pad" hidden>
+    <div class="stick"><div class="knob"></div></div>
+    <div class="btn btn-normal"><span class="kind">通常技</span><span class="move"></span></div>
+    <div class="btn btn-big"><span class="kind">大技</span><span class="move"></span></div>
+    <div class="btn btn-dodge"><span class="move"></span></div>
+    <div class="btn btn-lock"><span class="move"></span></div>
+  </div>
+  <button class="pausebtn" id="pause" aria-label="ひと休み" hidden></button>
+  <div id="menu" class="panel menu" hidden></div>
+  <div id="tuning" class="panel tuning" hidden></div>
+</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
