@@ -8,6 +8,7 @@ import { around, color, footing, lineMat, overlay } from './materials.ts'
 import { Body, LAND } from './body.ts'
 import { type Pairs, Strip, arcPairs, shapePairs } from './strip.ts'
 import { DangerMarks } from './danger.ts'
+import { Shots } from './shots.ts'
 import { Things } from './things.ts'
 import { Particles } from './particles.ts'
 import type { Garden } from './garden.ts'
@@ -82,17 +83,12 @@ export class View {
   private data: GameData
   private canvas: HTMLCanvasElement
   private units: UnitView[] = []
-  private shots = new Map<number, THREE.Group>()
+  private shots!: Shots
   private look: Look
   private garden!: Garden
   private danger!: DangerMarks
   private things!: Things
   private marks: Marks
-  private shotMats = { 0: new THREE.MeshBasicMaterial(), 1: new THREE.MeshBasicMaterial() }
-  private coreMat = new THREE.MeshBasicMaterial()
-  private shotShadow = overlay('#000', 0.7)
-  /** 使い回す材質。対戦ごとに捨てない */
-  private shared = new Set<unknown>()
   private particles = new Particles()
   private columns: { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; life: number; full: number }[] = []
   private team = 0
@@ -119,15 +115,10 @@ export class View {
     this.sin = Math.sin(p)
     this.cos = Math.cos(p)
     this.camera.rotation.x = -p
-    for (const m of [this.shotMats[0], this.shotMats[1], this.coreMat, this.shotShadow]) this.shared.add(m)
     const c = look.palette
     this.look = look
     this.marks = { ally: color(c.ally), enemy: color(c.enemy), text: color(c.text), danger: color(c.danger), dust: color(c.ground[7]), ink: color(c.ground[0]) }
     this.renderer.setClearColor(this.marks.ink)
-    this.shotMats[0].color.copy(this.marks.ally)
-    this.shotMats[1].color.copy(this.marks.enemy)
-    this.coreMat.color.copy(this.marks.text)
-    this.shotShadow.color.copy(this.marks.ink)
   }
 
   /** 整数倍で拡大できる、いちばん大きい倍率を選ぶ。余った横幅は背景を広げる */
@@ -155,10 +146,9 @@ export class View {
       if (!(o instanceof THREE.Mesh || o instanceof THREE.Line || o instanceof THREE.Points)) return
       o.geometry.dispose()
       if (o instanceof THREE.InstancedMesh) o.dispose()
-      if (!this.shared.has(o.material)) o.material.dispose()
+      o.material.dispose()
     })
     this.scene.clear()
-    this.shots.clear()
     this.columns = []
     this.units = []
     this.team = team
@@ -168,6 +158,7 @@ export class View {
     this.scene.add(this.garden.group, this.particles.points)
     this.particles.clear()
     this.danger = new DangerMarks(this.scene, this.marks)
+    this.shots = new Shots(this.scene, this.marks, this.particles)
     this.things = new Things(this.scene, this.look, this.marks)
     this.sync(b)
     const c = this.focus(b, 1)
@@ -329,7 +320,7 @@ export class View {
 
     for (const u of b.units) this.updateUnit(b, u, self, alpha, dt)
     this.reveal(b, alpha, px, py)
-    this.updateShots(b, alpha)
+    this.shots.update(b, this.team, alpha)
     this.danger.update(b, self)
     this.things.update(b, this.team, dt)
     for (const c of this.columns) {
@@ -461,44 +452,6 @@ export class View {
       // 弧は、外側の縁で届く所を示し、中ほどを厚くして刃に見せる。
       // どの形も、初めは当たる所の全部を見せ、弧は振り始めた側から、ほかは根元から消して、勢いの向きを出す
       v.swing.set(v.swingPairs, v.blade ? (k) => 1 - clamp(q * 2 - (1 - k), 0, 1) * (0.1 + 0.3 * Math.sin(k * Math.PI)) : clamp(1 - q * 1.5, 0, 1))
-    }
-  }
-
-  private updateShots(b: Battle, alpha: number): void {
-    const seen = new Set<number>()
-    for (const s of b.shots) {
-      seen.add(s.id)
-      let g = this.shots.get(s.id)
-      const m = b.move(s.moveId)
-      const r = m.shape.type === 'shot' ? m.shape.radius : 4
-      const mat = this.shotMats[s.team === this.team ? 0 : 1]
-      if (!g) {
-        g = new THREE.Group()
-        // 速い技ほど細長く描く。幅は当たる幅と同じ
-        const long = m.shape.type === 'shot' ? clamp(m.shape.speed / 110, 1, 3.4) : 1
-        const shell = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), mat)
-        const core = new THREE.Mesh(new THREE.SphereGeometry(r * 0.62, 8, 6), this.coreMat)
-        shell.scale.x = core.scale.x = long
-        shell.position.y = core.position.y = 11
-        // 白い芯は、大きい弾でも殻の上へ出す
-        core.position.y += r * 0.7
-        const sh = new THREE.Mesh(new THREE.CircleGeometry(r, 12), this.shotShadow)
-        sh.rotation.x = -Math.PI / 2
-        sh.scale.x = long
-        sh.renderOrder = 10
-        g.add(shell, core, sh)
-        g.rotation.y = -Math.atan2(s.dz, s.dx)
-        this.scene.add(g)
-        this.shots.set(s.id, g)
-      }
-      g.position.set(lerp(s.px, s.x, alpha), 0, lerp(s.pz, s.z, alpha))
-      if (Math.random() < 0.5) this.particles.add(g.position.x, 11, g.position.z, 0, 0, 0, 0.16, r * 0.7, mat.color)
-    }
-    for (const [id, g] of this.shots) {
-      if (seen.has(id)) continue
-      this.scene.remove(g)
-      for (const c of g.children) (c as THREE.Mesh).geometry.dispose()
-      this.shots.delete(id)
     }
   }
 }
