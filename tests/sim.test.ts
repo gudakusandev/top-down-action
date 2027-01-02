@@ -81,6 +81,7 @@ describe('気力', () => {
     const poke = (energy: number): { damage: number; stunned: boolean; moved: number; faint: boolean } => {
       const b = duel(d, 'test_near', 'test_near')
       place(b, 10)
+      b.step([])
       b.units[0].energy = energy
       const x = b.units[1].x
       let out = { damage: 0, stunned: false, moved: 0, faint: false }
