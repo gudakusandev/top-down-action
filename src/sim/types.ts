@@ -47,7 +47,8 @@ export interface Form {
   worst: Band
   bands: Record<Band, number>
   moves: Record<Band, { normal: string; big: string | null }>
-  look: { shape: string; palette: string }
+  /** shape: 体の形 / main, sub: 体の色と、飾りの色に使う種 */
+  look: { shape: string; main: string; sub: string }
 }
 
 /** 見切り:当たる寸前の回避で気力が戻る。ticks は、回避を始めてから何ティック以内に当たるはずだったか */

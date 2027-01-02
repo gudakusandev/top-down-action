@@ -9,6 +9,12 @@ interface Scene { self: string | string[]; foe: string | string[]; swarm?: boole
 
 /** 毎回同じ条件で撮る場面。直す前と後を比べるために、条件を変えない */
 export const SCENES: Record<string, Scene> = {
+  // 画風を見比べる1場面。石灯籠のそばで向き合う。sample_big は、同じ場所で相手が大技を構えたところ
+  sample: { self: 'test_near', foe: 'test_far', gap: 0, at: [[-122, -60], [-42, -98]], energy: [80, 60], ticks: 40, act: () => [{}, {}] },
+  sample_big: { self: 'test_near', foe: 'test_far', gap: 0, at: [[-122, -60], [-42, -98]], energy: [80, 90], ticks: 52, act: (t) => [{}, { big: t === 20 }] },
+  // 石灯籠のすぐ横と、いちばん暗い所
+  lantern: { self: 'test_small', foe: 'test_near', gap: 0, at: [[-168, -92], [-132, -122]], energy: [70, 90], ticks: 37, act: (t) => [{}, { normal: t === 30 }] },
+  dark: { self: 'test_near', foe: 'test_small', gap: 0, at: [[96, 168], [146, 128]], energy: [60, 80], ticks: 40, act: () => [{}, {}] },
   near: { self: 'test_near', foe: 'test_far', gap: 24, energy: [70, 45], ticks: 37, act: (t) => [{ normal: t === 30 }, {}] },
   far: { self: 'test_near', foe: 'test_far', gap: 150, energy: [90, 60], ticks: 52, act: (t) => [{ mz: 0.5, mx: 0.4, normal: t === 26 }, { normal: t === 30, mz: 0.3 }] },
   big_slam: { self: 'test_far', foe: 'test_near', gap: 30, energy: [55, 90], ticks: 46, act: (t) => [{}, { big: t === 20 }] },

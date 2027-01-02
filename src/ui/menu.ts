@@ -3,12 +3,13 @@ import type { GameData, HitRecord, Unit } from '../sim/types.ts'
 import { BANDS } from '../sim/types.ts'
 import { canAdd, fullTeams, randomTeam, teamCost } from '../sim/teams.ts'
 import { formMark } from './mark.ts'
+import { LOOKS, LOOK_IDS } from '../render/looks/index.ts'
 import text from '../../data/text.json' with { type: 'json' }
 
 export type Mode = 'duel' | 'team' | 'swarm'
-/** team: 自分の編成。並びがそのまま出る順 / foes: 相手の編成。順番は、始めるたびに決める / pack: 群れの番号 */
-export interface Choice { mode: Mode; self: string; foe: string; level: string; sound: boolean; limit: number; team: string[]; foes: string[]; pack: number }
-export type Command = 'start' | 'tune' | 'resume' | 'restart' | 'menu' | 'swap' | 'sound'
+/** team: 自分の編成。並びがそのまま出る順 / foes: 相手の編成。順番は、始めるたびに決める / pack: 群れの番号 / look: 画風 */
+export interface Choice { mode: Mode; self: string; foe: string; level: string; sound: boolean; limit: number; team: string[]; foes: string[]; pack: number; look: string }
+export type Command = 'start' | 'tune' | 'resume' | 'restart' | 'menu' | 'swap' | 'sound' | 'look'
 
 const KEY = 'yomori.choice.2'
 const MODES = Object.keys(text.modes) as Mode[]
@@ -19,7 +20,7 @@ const TIGHT = 5
 
 export function loadChoice(data: GameData): Choice {
   const { limits } = data.rules.team
-  const c: Choice = { mode: 'duel', self: 'test_near', foe: 'test_far', level: 'easy', sound: true, limit: limits[0], team: ['test_near', 'test_far'], foes: [], pack: 1 }
+  const c: Choice = { mode: 'duel', self: 'test_near', foe: 'test_far', level: 'easy', sound: true, limit: limits[0], team: ['test_near', 'test_far'], foes: [], pack: 1, look: LOOK_IDS[0] }
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Choice>
     const ok = (team: unknown, limit: number): team is string[] =>
@@ -33,10 +34,14 @@ export function loadChoice(data: GameData): Choice {
     if (ok(s.team, c.limit)) c.team = s.team
     if (ok(s.foes, c.limit)) c.foes = s.foes
     if (s.pack !== undefined && data.rules.swarm.packs[s.pack]) c.pack = s.pack
+    if (s.look && s.look in LOOKS) c.look = s.look
   } catch { /* 保存が使えない環境 */ }
   if (!c.foes.length) c.foes = roll(data, c.limit)
   return c
 }
+
+const seg = (set: string, items: [string, string][], now: string): string =>
+  `<div class="seg">${items.map(([v, n]) => `<button data-set="${set}" data-value="${v}" class="${v === now ? 'on' : ''}" aria-pressed="${v === now}">${n}</button>`).join('')}</div>`
 
 /** 選ぶ画面、ひと休み、結果 */
 export class Menu {
@@ -60,6 +65,7 @@ export class Menu {
           c.foes = roll(data, c.limit)
         } else if (set === 'pack') c.pack = Number(value)
         else (c as unknown as Record<string, string>)[set] = value
+        if (set === 'look') this.onCommand('look')
         this.refresh()
       }
       if (add && canAdd(data, c.team, add, c.limit)) { c.team.push(add); this.refresh() }
@@ -110,8 +116,6 @@ export class Menu {
     const t = text.menu
     const c = this.choice
     const d = this.data
-    const seg = (set: string, items: [string, string][], now: string): string =>
-      `<div class="seg">${items.map(([v, n]) => `<button data-set="${set}" data-value="${v}" class="${v === now ? 'on' : ''}" aria-pressed="${v === now}">${n}</button>`).join('')}</div>`
     const pick = (label: string, body: string): string => `<div class="pick"><span>${label}</span>${body}</div>`
     const forms = Object.entries(d.forms).map(([id, f]): [string, string] => [id, f.name])
     const sum = (team: string[], over: boolean): string => `<span class="sum${over ? ' over' : ''}"><b>${teamCost(d, team)}</b>${over ? t.over : ` / ${c.limit}`}</span>`
@@ -133,13 +137,14 @@ export class Menu {
           + pick('', `<div class="slots">${this.crowd(packs[c.pack].team)}</div><span class="num">${packs[c.pack].team.length}${t.bodies}</span>${sum(packs[c.pack].team, teamCost(d, packs[c.pack].team) > c.limit)}`)
       }
     }
-    // 編成の画面は行が多いので、始めるボタンを強さの行の右に置く
     const level = seg('level', Object.entries(text.levels), c.level)
     const extra = `<button data-cmd="tune">${t.tune}</button><button data-cmd="sound">${t.sound}:${c.sound ? t.on : t.off}</button>`
     const start = `<button data-cmd="start" class="main" ${c.mode !== 'duel' && !c.team.length ? 'disabled' : ''}>${t.start}</button>`
-    this.show(`top ${c.mode}`, `<header><h1>${text.title}</h1>${seg('mode', MODES.map((m): [string, string] => [m, text.modes[m]]), c.mode)}${c.mode === 'duel' ? '' : extra}</header>
-      ${c.mode === 'duel' ? `<p class="sub">${text.subtitle}</p>` : ''}${body}
-      ${c.mode === 'duel' ? pick(t.level, level) + `<div class="acts">${extra}${start}</div>` : pick(t.level, level + start)}`)
+    // 行が多いので、始めるボタンを強さの行の右に置く
+    const looks = pick(t.look, seg('look', LOOK_IDS.map((v): [string, string] => [v, LOOKS[v].palette.name]), c.look))
+    this.show(`top ${c.mode}`, `<header><h1>${text.title}</h1>${seg('mode', MODES.map((m): [string, string] => [m, text.modes[m]]), c.mode)}${extra}</header>
+      ${c.mode === 'duel' ? `<p class="sub">${text.subtitle}</p>` : ''}${body}${c.mode === 'duel' ? looks : ''}
+      ${pick(t.level, level + start)}`)
   }
 
   pause(fps: number): void {

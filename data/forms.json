@@ -13,7 +13,7 @@
       "mid": { "normal": "lunge", "big": "pounce" },
       "far": { "normal": "pebble", "big": null }
     },
-    "look": { "shape": "ball", "palette": "form_near" }
+    "look": { "shape": "ball", "main": "grass", "sub": "stone" }
   },
   "test_far": {
     "name": "遠距離型",
@@ -29,7 +29,7 @@
       "mid": { "normal": "spark_shot", "big": "pillar" },
       "far": { "normal": "arrow", "big": "ray" }
     },
-    "look": { "shape": "tower", "palette": "form_far" }
+    "look": { "shape": "tower", "main": "moon", "sub": "bug" }
   },
   "test_small": {
     "name": "小型",
@@ -45,7 +45,7 @@
       "mid": { "normal": "hop", "big": "dive" },
       "far": { "normal": "seed", "big": null }
     },
-    "look": { "shape": "small", "palette": "form_small" }
+    "look": { "shape": "small", "main": "bug", "sub": "moon" }
   },
   "test_huge": {
     "name": "巨大型",
@@ -61,6 +61,6 @@
       "mid": { "normal": "fissure", "big": "press" },
       "far": { "normal": "boulder", "big": null }
     },
-    "look": { "shape": "huge", "palette": "form_huge" }
+    "look": { "shape": "huge", "main": "stone", "sub": "grass" }
   }
 }

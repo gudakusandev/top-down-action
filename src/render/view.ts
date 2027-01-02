@@ -4,16 +4,13 @@ import type { Band, GameData, Move, SimEvent, Unit } from '../sim/types.ts'
 import { BANDS } from '../sim/types.ts'
 import { gapRange, trueReach } from '../sim/data.ts'
 import { clamp, lerp } from '../sim/math.ts'
-import { COLORS, color, groundMaterial, lineMat, overlay } from './materials.ts'
+import { color, lineMat, overlay } from './materials.ts'
 import { Body, LAND } from './body.ts'
 import { Edge, type Pairs, Strip, arcPairs, shapePairs } from './strip.ts'
 import { Particles } from './particles.ts'
+import type { Garden } from './garden.ts'
+import type { Look, Marks } from './looks/look.ts'
 
-const ALLY = color(COLORS.ally)
-const ENEMY = color(COLORS.enemy)
-const TEXT = color(COLORS.text)
-const DANGER = color(COLORS.danger)
-const DUST = color(COLORS.ground[7])
 /** 射程の線を引く広がり(片側) */
 const FAN = 0.62
 /** 大技の届く印の広がり(片側) */
@@ -48,18 +45,18 @@ class UnitView {
   energy = 1
   bandGlow = 0
   landed = true
-  constructor(scene: THREE.Scene, body: Body, team: THREE.Color) {
+  constructor(scene: THREE.Scene, body: Body, team: THREE.Color, c: Marks) {
     this.body = body
-    this.ringBack = new Strip(overlay(COLORS.ground[0], 0.75), 4)
+    this.ringBack = new Strip(overlay(c.ink, 0.75), 4)
     this.ring = new Strip(overlay(team, 1), 5)
     this.ringThrough = new Strip(overlay(team, 0.3, true), 5)
     this.zone = new Strip(overlay(team, 0.1), 2)
-    this.danger = new Strip(overlay(DANGER, 0.3), 6)
-    this.dangerFill = new Strip(overlay(DANGER, 0.5), 7)
-    this.dangerEdge = new Edge(lineMat(DANGER), 8)
-    this.swing = new Strip(overlay(TEXT, 0.8), 9)
+    this.danger = new Strip(overlay(c.danger, 0.3), 6)
+    this.dangerFill = new Strip(overlay(c.danger, 0.5), 7)
+    this.dangerEdge = new Edge(lineMat(c.danger), 8)
+    this.swing = new Strip(overlay(c.text, 0.8), 9)
     this.bigMark = new Strip(overlay(team, 1), 4)
-    this.just = new Strip(overlay(TEXT, 1), 11)
+    this.just = new Strip(overlay(c.text, 1), 11)
     scene.add(this.bigMark.mesh, this.just.mesh, body.group, this.ringBack.mesh, this.ring.mesh, this.ringThrough.mesh, this.zone.mesh, this.danger.mesh, this.dangerFill.mesh, this.dangerEdge.line, this.swing.mesh)
     for (let i = 0; i < 3; i++) {
       const pts: THREE.Vector3[] = []
@@ -81,9 +78,12 @@ export class View {
   private canvas: HTMLCanvasElement
   private units: UnitView[] = []
   private shots = new Map<number, THREE.Group>()
-  private shotMats: Record<number, THREE.MeshBasicMaterial>
-  private coreMat = new THREE.MeshBasicMaterial({ color: TEXT })
-  private shotShadow = overlay(COLORS.ground[0], 0.7)
+  private look!: Look
+  private garden!: Garden
+  private marks!: Marks
+  private shotMats = { 0: new THREE.MeshBasicMaterial(), 1: new THREE.MeshBasicMaterial() }
+  private coreMat = new THREE.MeshBasicMaterial()
+  private shotShadow = overlay('#000', 0.7)
   /** 使い回す材質。対戦ごとに捨てない */
   private shared = new Set<unknown>()
   private particles = new Particles()
@@ -100,19 +100,30 @@ export class View {
   /** 描画の1画素が、画面の何cssピクセルか */
   cssScale = 1
 
-  constructor(canvas: HTMLCanvasElement, data: GameData) {
+  constructor(canvas: HTMLCanvasElement, data: GameData, look: Look) {
     this.canvas = canvas
     this.data = data
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, stencil: true, powerPreference: 'high-performance' })
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace
     this.renderer.setPixelRatio(1)
-    this.renderer.setClearColor(color(COLORS.ground[0]))
     const p = (data.rules.view.pitchDeg * Math.PI) / 180
     this.sin = Math.sin(p)
     this.cos = Math.cos(p)
     this.camera.rotation.x = -p
-    this.shotMats = { 0: new THREE.MeshBasicMaterial({ color: ALLY }), 1: new THREE.MeshBasicMaterial({ color: ENEMY }) }
     for (const m of [this.shotMats[0], this.shotMats[1], this.coreMat, this.shotShadow]) this.shared.add(m)
+    this.setLook(look)
+  }
+
+  /** 画風を替える。次の reset で、庭と体を作り直す */
+  setLook(look: Look): void {
+    const p = look.palette
+    this.look = look
+    this.marks = { ally: color(p.ally), enemy: color(p.enemy), text: color(p.text), danger: color(p.danger), dust: color(p.ground[7]), ink: color(p.ground[0]) }
+    this.renderer.setClearColor(this.marks.ink)
+    this.shotMats[0].color.copy(this.marks.ally)
+    this.shotMats[1].color.copy(this.marks.enemy)
+    this.coreMat.color.copy(this.marks.text)
+    this.shotShadow.color.copy(this.marks.ink)
   }
 
   /** 整数倍で拡大できる、いちばん大きい倍率を選ぶ。余った横幅は背景を広げる */
@@ -137,10 +148,12 @@ export class View {
   reset(b: Battle, team: number): void {
     this.scene.remove(this.particles.points)
     this.scene.traverse((o) => {
-      if (!(o instanceof THREE.Mesh || o instanceof THREE.Line)) return
+      if (!(o instanceof THREE.Mesh || o instanceof THREE.Line || o instanceof THREE.Points)) return
       o.geometry.dispose()
+      if (o instanceof THREE.InstancedMesh) o.dispose()
       if (!this.shared.has(o.material)) o.material.dispose()
     })
+    this.garden?.dispose?.()
     this.scene.clear()
     this.shots.clear()
     this.columns = []
@@ -148,10 +161,8 @@ export class View {
     this.team = team
     this.shake = 0
     const R = this.data.rules.arenaRadius
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), groundMaterial(R))
-    ground.rotation.x = -Math.PI / 2
-    ground.renderOrder = -1
-    this.scene.add(ground, this.particles.points)
+    this.garden = this.look.garden(R)
+    this.scene.add(this.garden.group, this.particles.points)
     this.particles.clear()
     this.sync(b)
     const c = this.focus(b, 1)
@@ -163,7 +174,7 @@ export class View {
   private sync(b: Battle): void {
     for (let i = this.units.length; i < b.units.length; i++) {
       const u = b.units[i]
-      const v = new UnitView(this.scene, new Body(b.form(u), b.data.rules.relief.enter), u.team === this.team ? ALLY : ENEMY)
+      const v = new UnitView(this.scene, new Body(b.form(u), b.data.rules.relief.enter, this.look, this.marks), u.team === this.team ? this.marks.ally : this.marks.enemy, this.marks)
       v.landed = u.action.type !== 'enter'
       this.units.push(v)
     }
@@ -195,26 +206,26 @@ export class View {
         // 通常技は外側の刃先だけを光らせ、相手の体を塗りつぶさない
         v.swing.set(pairs, m.kind === 'big' || m.shape.type === 'line' ? 0 : 0.68)
         v.swingLife = v.swingFull = (m.active + (m.kind === 'big' ? 10 : 5)) / 60
-        v.swing.mesh.material.color.copy(m.kind === 'big' ? DANGER : u.team === this.team ? ALLY : ENEMY)
+        v.swing.mesh.material.color.copy(m.kind === 'big' ? this.marks.danger : u.team === this.team ? this.marks.ally : this.marks.enemy)
         if (m.kind === 'big') this.bigRelease(u, m, pairs)
       } else if (e.type === 'hit') {
         const big = b.move(e.moveId).kind === 'big'
         this.units[e.to].body.hit(big)
         const f = b.units[e.from]
         const y = this.units[e.to].body.top * 0.45
-        this.particles.burst(e.x, y, e.z, e.x - f.x, e.z - f.z, big ? 26 : 9, big ? 190 : 120, big ? 5 : 3, TEXT)
+        this.particles.burst(e.x, y, e.z, e.x - f.x, e.z - f.z, big ? 26 : 9, big ? 190 : 120, big ? 5 : 3, this.marks.text)
         this.shake = Math.max(this.shake, big ? 6 : 1.6)
       } else if (e.type === 'dodge') {
         const u = b.units[e.unit]
         const wide = b.form(u).radius / 14
-        this.particles.burst(u.x, 2, u.z, -(u.action.type === 'dodge' ? u.action.dx : 0), -(u.action.type === 'dodge' ? u.action.dz : 0), Math.round(7 * wide), 60 * Math.sqrt(wide), 3, DUST)
+        this.particles.burst(u.x, 2, u.z, -(u.action.type === 'dodge' ? u.action.dx : 0), -(u.action.type === 'dodge' ? u.action.dz : 0), Math.round(7 * wide), 60 * Math.sqrt(wide), 3, this.marks.dust)
       } else if (e.type === 'evade' && e.just) {
         const u = b.units[e.unit]
         this.units[e.unit].justLife = JUST_TIME
         for (let i = 0; i < 14; i++) {
           const a = (i / 14) * Math.PI * 2
           const r = b.form(u).radius + 4
-          this.particles.add(u.x + Math.cos(a) * r, 3, u.z + Math.sin(a) * r, Math.cos(a) * 70, 40, Math.sin(a) * 70, 0.34, 3, TEXT)
+          this.particles.add(u.x + Math.cos(a) * r, 3, u.z + Math.sin(a) * r, Math.cos(a) * 70, 40, Math.sin(a) * 70, 0.34, 3, this.marks.text)
         }
       } else if (e.type === 'band') this.units[e.unit].bandGlow = 1
     }
@@ -225,7 +236,7 @@ export class View {
     for (let i = 0; i < 22; i++) {
       const p = pairs[Math.floor(Math.random() * pairs.length)]
       const k = Math.random()
-      this.particles.add(p[0] + (p[2] - p[0]) * k, 1, p[1] + (p[3] - p[1]) * k, 0, 50 + Math.random() * 70, 0, 0.3 + Math.random() * 0.25, 4, DUST, 240)
+      this.particles.add(p[0] + (p[2] - p[0]) * k, 1, p[1] + (p[3] - p[1]) * k, 0, 50 + Math.random() * 70, 0, 0.3 + Math.random() * 0.25, 4, this.marks.dust, 240)
     }
     const s = m.shape
     let g: THREE.BufferGeometry | null = null
@@ -246,7 +257,7 @@ export class View {
       rot = -u.facing
     }
     if (!g) return
-    const mesh = new THREE.Mesh(g, overlay(TEXT, 0.9))
+    const mesh = new THREE.Mesh(g, overlay(this.marks.text, 0.9))
     mesh.position.copy(at)
     mesh.rotation.y = rot
     mesh.renderOrder = 12
@@ -321,6 +332,7 @@ export class View {
       if (c.life <= 0) { this.scene.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh.material.dispose() }
     }
     this.columns = this.columns.filter((c) => c.life > 0)
+    this.garden.update?.({ time: this.time, dt, x: px, z: py / this.sin, width: this.width, height: this.height, units: this.units.map((v, i) => ({ x: v.body.group.position.x, z: v.body.group.position.z, r: b.form(b.units[i]).radius, up: b.units[i].hp > 0 })) })
     this.particles.update(dt)
     this.renderer.render(this.scene, this.camera)
   }
@@ -341,12 +353,12 @@ export class View {
       const n = Math.round(form.radius * 0.9)
       for (let i = 0; i < n; i++) {
         const q = (i / n) * Math.PI * 2
-        this.particles.add(x + Math.cos(q) * form.radius, 2, z + Math.sin(q) * form.radius, Math.cos(q) * 60, 25, Math.sin(q) * 60, 0.35, 3, DUST, 120)
+        this.particles.add(x + Math.cos(q) * form.radius, 2, z + Math.sin(q) * form.radius, Math.cos(q) * 60, 25, Math.sin(q) * 60, 0.35, 3, this.marks.dust, 120)
       }
       this.shake = Math.max(this.shake, form.radius / 12)
     }
     v.energy = lerp(v.energy, u.energy / b.data.rules.energy.max, 1 - Math.exp(-dt * 18))
-    v.body.update(u, (id) => b.move(id), alpha, dt, ours ? ALLY : ENEMY, picked ? 3.2 : locked ? 2.3 : 1.25, v.energy)
+    v.body.update(u, (id) => b.move(id), alpha, dt, ours ? this.marks.ally : this.marks.enemy, picked ? 3.2 : locked ? 2.3 : 1.25, v.energy)
 
     // 足元の輪:手前を中心に、気力の分だけ左右へ伸びる。減っても手前に残るので体に隠れない
     const r0 = form.radius + (picked ? 3 : 1.5)
@@ -423,7 +435,7 @@ export class View {
       const [base0, fill0, base1, fill1] = ours ? DANGER_OWN : DANGER_FOE
       v.danger.mesh.material.opacity = a.aimed ? base1 : base0
       v.dangerFill.mesh.material.opacity = a.aimed ? fill1 : fill0
-      v.dangerEdge.line.material.color.copy(fill >= 1 && a.t <= m.windup && !ours ? TEXT : DANGER)
+      v.dangerEdge.line.material.color.copy(fill >= 1 && a.t <= m.windup && !ours ? this.marks.text : this.marks.danger)
     }
 
     v.justLife = Math.max(0, v.justLife - dt)
@@ -438,7 +450,7 @@ export class View {
     v.swingLife -= dt
     v.swing.mesh.visible = v.swingLife > 0
     if (v.swingLife > 0) {
-      const thin = ours && v.swing.mesh.material.color.equals(DANGER) ? 0.5 : 1
+      const thin = ours && v.swing.mesh.material.color.equals(this.marks.danger) ? 0.5 : 1
       v.swing.mesh.material.opacity = (v.swingLife / v.swingFull > 0.5 ? 0.75 : 0.35) * thin
     }
   }

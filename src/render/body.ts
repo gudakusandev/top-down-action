@@ -1,7 +1,9 @@
 import * as THREE from 'three'
 import type { Form, Move, Unit } from '../sim/types.ts'
 import { clamp, lerp } from '../sim/math.ts'
-import { COLORS, Holes, Outline, Toon, color, overlay } from './materials.ts'
+import { CastShadow, Holes, Outline, overlay } from './materials.ts'
+import { type Figure, Kit } from './figure.ts'
+import type { Look, Marks } from './looks/look.ts'
 
 /** 体の動きの目標値。部品ごとの形はこれを読んで決める */
 interface Motion {
@@ -14,8 +16,6 @@ interface Motion {
   tilt: number
 }
 
-const WHITE = color(COLORS.text)
-const DANGER = color(COLORS.danger)
 /** 出てくる1体が降りてくる高さと、着地までの割合 */
 const DROP = 90
 export const LAND = 0.55
@@ -29,100 +29,47 @@ function styleOf(m: Move): Motion['style'] {
 }
 
 /**
- * 仮のヨモリ。後からモデルのファイルに差し替えるときは、このクラスだけを替える。
- * 手前の向きは、体の +x。
+ * 1体のヨモリ。動きはここで決め、形と材質は画風(Look)から受け取る。
+ * 後からモデルのファイルに差し替えるときは、Look.figure の中だけを替える。手前の向きは体の +x。
  */
 export class Body {
   group = new THREE.Group()
   private inner = new THREE.Group()
-  private shadow: THREE.Mesh
-  private main: Toon
-  private sub: Toon
+  private contact: THREE.Mesh
+  private kit: Kit
+  private figure: Figure
   private outline: Outline
   /** 後ろに隠れた相手を見せるために、体を透かす場所 */
   holes = new Holes()
-  private parts: THREE.Object3D[] = []
   private cur: Motion = { lean: 0, hop: 0, stretch: 0, shake: 0, swing: 0, style: 'rest', tilt: 0 }
   private level = 2
   private flash = 0
   private time = Math.random() * 10
   private form: Form
-  private height: number
+  private marks: Marks
   /** 動きの大きさ。大きい体ほど大きく動くが、体の比ほどは増やさない */
   private reach: number
   private enterTicks: number
 
-  constructor(form: Form, enterTicks: number) {
+  constructor(form: Form, enterTicks: number, look: Look, marks: Marks) {
     this.form = form
     this.enterTicks = enterTicks
+    this.marks = marks
     this.reach = Math.sqrt(form.radius / 14)
-    const pal = COLORS.forms[form.look.palette as keyof typeof COLORS.forms]
-    this.main = new Toon(pal.main, this.holes)
-    this.sub = new Toon(pal.sub, this.holes)
     this.outline = new Outline(this.holes)
-    const r = form.radius
-    const s = r / 14
-    this.shadow = new THREE.Mesh(new THREE.CircleGeometry(r * 0.95, 24), overlay(COLORS.ground[0], 0.6))
-    this.shadow.rotation.x = -Math.PI / 2
-    this.shadow.renderOrder = 1
-    this.group.add(this.shadow, this.inner)
-    const ink = new THREE.MeshBasicMaterial({ color: COLORS.ground[0] })
-    const eye = (x: number, y: number, z: number, size: number): void => {
-      for (const k of [-1, 1]) {
-        const e = new THREE.Mesh(new THREE.SphereGeometry(size, 8, 8), ink)
-        e.position.set(x, y, z * k)
-        e.scale.y = 1.35
-        this.inner.add(e)
-      }
-    }
-    if (form.look.shape === 'ball') {
-      // 近距離型:低くて丸い体と、大きなこぶし
-      this.height = 25 * s
-      this.add(new THREE.SphereGeometry(13 * s, 20, 16), this.main, 0, 12 * s, 0, [1, 0.92, 1])
-      this.add(new THREE.SphereGeometry(4 * s, 10, 8), this.sub, -3 * s, 23.5 * s, 0, [1.5, 0.7, 0.8])
-      eye(9.6 * s, 17.5 * s, 4.6 * s, 1.9 * s)
-      for (const k of [-1, 1]) this.parts.push(this.add(new THREE.SphereGeometry(5.6 * s, 12, 10), this.sub, 8 * s, 8 * s, 12.5 * s * k))
-    } else if (form.look.shape === 'small') {
-      // 小型:頭だけのような丸い体と、2つの耳。振るのは尾
-      this.height = 15
-      this.add(new THREE.SphereGeometry(6.8, 14, 12), this.main, 0, 6.4, 0, [1.08, 0.94, 1])
-      for (const k of [-1, 1]) this.add(new THREE.SphereGeometry(2.3, 8, 8), this.main, -1, 12.6, 3.6 * k, [0.8, 1.7, 0.8])
-      eye(5.2, 8, 2.7, 1.3)
-      this.parts.push(this.add(new THREE.SphereGeometry(2.9, 8, 8), this.sub, -7.5, 5, 0))
-    } else if (form.look.shape === 'huge') {
-      // 巨大型:低く広い甲羅と、前に出た小さな頭。両の前足で打つ
-      this.height = 54
-      this.add(new THREE.SphereGeometry(39, 28, 18), this.main, -3, 22, 0, [1, 0.8, 1])
-      for (const [x, y, z, r] of [[-4, 50, 0, 11], [-20, 43, 15, 8], [-20, 43, -15, 8], [12, 44, 14, 7], [12, 44, -14, 7]]) {
-        this.add(new THREE.SphereGeometry(r, 10, 8), this.sub, x, y, z, [1, 0.62, 1])
-      }
-      this.add(new THREE.SphereGeometry(13, 16, 12), this.main, 33, 22, 0, [1, 0.9, 1.05])
-      eye(43, 27, 5.5, 2.4)
-      for (const k of [-1, 1]) this.parts.push(this.add(new THREE.SphereGeometry(12, 14, 10), this.sub, 26, 9, 33 * k, [1.15, 0.8, 1]))
-    } else {
-      // 遠距離型:細長い体と、前に浮かぶ玉
-      this.height = 38 * s
-      const prof = [[0, 0], [9.5, 0.5], [11, 4], [9, 12], [6.2, 21], [6.6, 27], [7.6, 31], [5.8, 36], [0, 38.5]]
-      const curve = new THREE.SplineCurve(prof.map(([x, y]) => new THREE.Vector2(x * s, y * s)))
-      this.add(new THREE.LatheGeometry(curve.getPoints(26).map((p) => new THREE.Vector2(Math.max(0, p.x), p.y)), 20), this.main, 0, 0, 0)
-      this.add(new THREE.TorusGeometry(8.2 * s, 1.7 * s, 8, 20), this.sub, 0, 17 * s, 0, [1, 1, 1], Math.PI / 2)
-      eye(6 * s, 31 * s, 3.3 * s, 1.7 * s)
-      this.parts.push(this.add(new THREE.SphereGeometry(4.6 * s, 12, 10), this.sub, 13 * s, 24 * s, 0))
-    }
-  }
-
-  private add(g: THREE.BufferGeometry, mat: Toon, x: number, y: number, z: number, scale = [1, 1, 1], rx = 0): THREE.Mesh {
-    const m = new THREE.Mesh(g, mat)
-    m.position.set(x, y, z)
-    m.scale.set(scale[0], scale[1], scale[2])
-    m.rotation.x = rx
-    m.add(new THREE.Mesh(g, this.outline))
-    this.inner.add(m)
-    return m
+    const { slant, cast, contact } = look.shadow
+    const species = look.palette.species as Record<string, string[]>
+    this.contact = new THREE.Mesh(new THREE.CircleGeometry(form.radius * 0.95, 24), overlay(marks.ink, contact))
+    this.contact.rotation.x = -Math.PI / 2
+    this.contact.renderOrder = 1
+    this.contact.visible = contact > 0
+    this.group.add(this.contact, this.inner)
+    this.kit = new Kit(this.inner, (ramp) => look.skin(ramp, this.holes), species[form.look.main], species[form.look.sub], marks.ink, this.outline, cast > 0 ? new CastShadow(marks.ink, cast, slant) : null)
+    this.figure = look.figure(form, this.kit)
   }
 
   hit(strong: boolean): void { this.flash = strong ? 0.14 : 0.08 }
-  get top(): number { return this.height }
+  get top(): number { return this.figure.height }
 
   private motion(u: Unit, move: (id: string) => Move, alpha: number): Motion {
     const a = u.action
@@ -205,8 +152,9 @@ export class Body {
     this.inner.rotation.z = -c.tilt - c.lean * 0.018
     this.inner.scale.set(1 - st * 0.55, 1 + st, 1 - st * 0.55)
     const sh = clamp(1 - c.hop / 60, 0.5, 1)
-    this.shadow.scale.setScalar(sh)
+    this.contact.scale.setScalar(sh)
     this.pose(c)
+    this.figure.sway?.({ time: this.time, dt, speed, swing: c.swing, hop: c.hop, stretch: st, energy })
 
     // 気力が多いほど明るい3色を使う。境目でちらつかないよう、少し行き過ぎてから替える
     if (energy > (this.level + 1) / 3 + 0.02) this.level = Math.min(2, this.level + 1)
@@ -215,15 +163,15 @@ export class Body {
     const a = u.action
     const big = a.type === 'move' && move(a.moveId).kind === 'big' && a.t <= move(a.moveId).windup
     const pulse = big ? 0.5 + 0.5 * Math.sin(this.time * (a.aimed ? 50 : 20)) : 0
-    for (const m of [this.main, this.sub]) {
+    for (const m of this.kit.skins) {
       m.level(this.level)
-      if (this.flash > 0) m.tint(WHITE, 0.85 * Math.min(1, 1 / this.reach)) // 大きい体は、光る面が広いので弱める
-      else m.tint(DANGER, pulse * 0.45)
+      if (this.flash > 0) m.tint(this.marks.text, 0.85 * Math.min(1, 1 / this.reach)) // 大きい体は、光る面が広いので弱める
+      else m.tint(this.marks.danger, pulse * 0.45)
       m.fade = a.type === 'down' ? clamp((a.t - 30) / 40, 0, 1) : a.type === 'dodge' && a.t <= 10 ? 0.3 : 0
     }
     const gone = a.type === 'down' && a.t > 70
     this.group.visible = !gone
-    this.outline.set(big ? DANGER : team, line)
+    this.outline.set(big ? this.marks.danger : team, line)
     this.outline.visible = !(a.type === 'down' && a.t > 30)
   }
 
@@ -235,13 +183,13 @@ export class Body {
     const shape = this.form.look.shape
     if (shape === 'small') {
       // 尾を後ろで溜めて、体の横から前へ振り出す
-      const p = this.parts[0]
+      const p = this.figure.parts[0]
       const ang = Math.PI * (1 + back * 0.25) - out * Math.PI * 0.9
       const far = 7.5 + back * 2 + out * 6
       p.position.set(Math.cos(ang) * far, 5 + back * 5 + Math.sin(this.time * 9) * 0.5, Math.sin(ang) * far)
       p.scale.setScalar(1 + back * 0.5)
     } else if (shape === 'huge') {
-      this.parts.forEach((p, i) => {
+      this.figure.parts.forEach((p, i) => {
         const k = i === 0 ? -1 : 1
         let x = 26
         let y = 9
@@ -267,7 +215,7 @@ export class Body {
         p.position.set(x, y, z)
       })
     } else if (shape === 'ball') {
-      this.parts.forEach((p, i) => {
+      this.figure.parts.forEach((p, i) => {
         const k = i === 0 ? -1 : 1
         let x = 8
         let y = 8 + Math.sin(this.time * 3.2 + i) * 0.6
@@ -291,7 +239,7 @@ export class Body {
         p.position.set(x * s, Math.max(4, y) * s, z * s)
       })
     } else {
-      const p = this.parts[0]
+      const p = this.figure.parts[0]
       let x = 13
       let y = 24 + Math.sin(this.time * 3.2) * 1.5
       let z = 0

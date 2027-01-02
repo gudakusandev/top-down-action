@@ -65,7 +65,8 @@
 | `npm run autobattle -- 60 --only=群れ` | 群れとの戦い。全方向をふさがれた場面を、種と時刻つきで出す |
 | `npm run hunt -- 200` | 相手を見ない連打で、どれだけ勝てるかを探す。1組あたりの秒数を渡す。`--ai=strong` で相手の強さ、`--pairs=sn,nn` で組を絞る(s 小型、n 近距離、f 遠距離、h 巨大) |
 | `npm run build` | 1つのHTML(`dist/index.html`)にまとめる |
-| `npm run shots` | 場面ごとのスクリーンショット(先に build) |
+| `npm run shots` | 場面ごとのスクリーンショット(先に build)。`-- 出力先 --look=moon 場面名` で絞る |
+| `npm run readable` | 体、輪、線、危険色が地面から見分けられるかを数値で出す(先に build) |
 | `npm run touch` | 指の操作を流して確認(先に build) |
 
 ## データ
@@ -76,7 +77,8 @@
 | `data/forms.json` | 型(体の大きさ、能力値、距離帯、技の枠) |
 | `data/moves.json` | 技 |
 | `data/ai.json` | AIの性格。能力値には触れない |
-| `data/colors.json` | 色 |
+| `data/looks/*.json` | 画風ごとの32色(背景8、4種に各5、表示3、危険1) |
+| `data/garden.json` | 庭の飾りと道具の置き場所 |
 | `data/text.json` | 文章と表示名 |
 
 値を変えたら `TUNING_LOG.md` に前後の値と理由を書く。
