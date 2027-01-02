@@ -151,3 +151,15 @@ body { position: fixed; inset: 0; }
 .tuning .warn { color: var(--enemy); padding: 8px 0; }
 .tuning textarea { width: 100%; height: 120px; margin: 8px 0; background: var(--ink); color: var(--text); border: 1px solid var(--line); font-size: 12px; -webkit-user-select: text; user-select: text; }
 @media (prefers-reduced-motion: reduce) { .btn.deny, .btn.swap .move { animation: none; } }
+
+/* 幅の狭いiPhone。編成の枠と型の名前を1行に収める */
+@media (max-width: 640px) {
+  .team .pick, .swarm .pick { grid-template-columns: 80px minmax(0, 1fr) auto auto; gap: 5px; }
+  .slots { gap: 4px; }
+  .panel .slot { padding: 0 5px; gap: 3px; font-size: 12px; }
+  .team .seg button, .swarm .seg button { padding: 0 3px; font-size: 12px; white-space: nowrap; }
+  .panel .add button { gap: 3px; }
+  .add small { font-size: 11px; }
+  .limit { gap: 5px; }
+  .limit .seg { width: 92px; }
+}

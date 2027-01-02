@@ -34,7 +34,7 @@
 `windup`(予備動作)→ `active`(当たる)→ `recovery`(隙)。
 
 - どの技が出るかは、ボタンを押した瞬間の距離帯で確定する。先行入力も同じ
-- 向きと狙う位置は、`active` の `aimLock` ティック前に固まる。危険色の範囲はその後動かない
+- 向きと狙う位置は、`active` の `aimLock` ティック前に固まる。その瞬間だけ、`aimTurnTicks` 分まとめて向き直る。危険色の範囲はその後動かない
 - 威力は、撃つ直前の気力で決まる
 
 ## 場と控え
@@ -62,7 +62,7 @@
 | `npm run autobattle -- 200` | AI同士の自動対戦。1組あたりの回数を渡す。`--only=連打` で、題にその字を含む表だけ |
 | `npm run autobattle -- 60 --only=編成60` | 編成の総当たり。出す順もすべて試す。`--set=forms.test_huge.stats.hp=230` で、ファイルを書き換えずに値を試せる |
 | `npm run autobattle -- 60 --only=群れ` | 群れとの戦い。全方向をふさがれた場面を、種と時刻つきで出す |
-| `npm run hunt -- 200` | 相手を見ない連打で、どれだけ勝てるかを探す。1組あたりの秒数を渡す。`--ai=strong` で相手の強さ、`--pair=sn` で1組だけ(s 小型、n 近距離、f 遠距離、h 巨大) |
+| `npm run hunt -- 200` | 相手を見ない連打で、どれだけ勝てるかを探す。1組あたりの秒数を渡す。`--ai=strong` で相手の強さ、`--pairs=sn,nn` で組を絞る(s 小型、n 近距離、f 遠距離、h 巨大) |
 | `npm run build` | 1つのHTML(`dist/index.html`)にまとめる |
 | `npm run shots` | 場面ごとのスクリーンショット(先に build) |
 | `npm run touch` | 指の操作を流して確認(先に build) |
