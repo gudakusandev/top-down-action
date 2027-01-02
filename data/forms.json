@@ -1,7 +1,7 @@
 {
   "iwakura": {
     "name": "イワクラ", "main": "stone", "sub": "stone", "cost": 60,
-    "stats": { "hp": 268, "speed": 88, "power": 1.15, "regen": 12, "turn": 1.5 },
+    "stats": { "hp": 264, "speed": 88, "power": 1.15, "regen": 12, "turn": 1.5 },
     "best": "near", "worst": "far", "bands": { "near": 36, "mid": 117, "far": 160 },
     "moves": { "near": { "normal": "swat", "big": "quake" }, "mid": { "normal": "fissure", "big": "press" }, "far": { "normal": "boulder", "big": null } }
   },
@@ -13,7 +13,7 @@
   },
   "korogan": {
     "name": "コロガン", "main": "stone", "sub": "bug", "cost": 45,
-    "stats": { "hp": 212, "speed": 96, "power": 1.0, "regen": 12, "turn": 1.7 },
+    "stats": { "hp": 206, "speed": 96, "power": 1.0, "regen": 12, "turn": 1.7 },
     "best": "mid", "worst": "far", "bands": { "near": 50, "mid": 117, "far": 160 },
     "moves": { "near": { "normal": "swat", "big": "press" }, "mid": { "normal": "fissure", "big": "roll" }, "far": { "normal": "boulder", "big": null } }
   },
@@ -25,7 +25,7 @@
   },
   "togegaki": {
     "name": "トゲガキ", "main": "grass", "sub": "stone", "cost": 45,
-    "stats": { "hp": 148, "speed": 102, "power": 1.22, "regen": 12, "turn": 14 },
+    "stats": { "hp": 156, "speed": 102, "power": 1.22, "regen": 12, "turn": 14 },
     "best": "mid", "worst": "near", "bands": { "near": 44, "mid": 106, "far": 164 },
     "moves": { "near": { "normal": "fend", "big": null }, "mid": { "normal": "whip", "big": "hedge" }, "far": { "normal": "seeds", "big": "rootrun" } }
   },
@@ -79,13 +79,13 @@
   },
   "tsukinowa": {
     "name": "ツキノワ", "main": "moon", "sub": "grass", "cost": 35,
-    "stats": { "hp": 118, "speed": 106, "power": 1.08, "regen": 11, "turn": 14 },
+    "stats": { "hp": 122, "speed": 106, "power": 1.08, "regen": 11, "turn": 14 },
     "best": "far", "worst": "near", "bands": { "near": 44, "mid": 92, "far": 180 },
     "moves": { "near": { "normal": "shove", "big": null }, "mid": { "normal": "spark_shot", "big": "pillar" }, "far": { "normal": "arrow", "big": "moonring" } }
   },
   "hagureboshi": {
     "name": "ハグレボシ", "main": "moon", "sub": "bug", "cost": 30,
-    "stats": { "hp": 118, "speed": 106, "power": 0.91, "regen": 11, "turn": 14 },
+    "stats": { "hp": 122, "speed": 106, "power": 0.91, "regen": 11, "turn": 14 },
     "best": "far", "worst": "near", "bands": { "near": 44, "mid": 76, "far": 180 },
     "moves": { "near": { "normal": "shove", "big": null }, "mid": { "normal": "spark_shot", "big": "pillar" }, "far": { "normal": "arrow", "big": "comet" } }
   },

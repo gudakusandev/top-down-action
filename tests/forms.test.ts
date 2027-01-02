@@ -318,6 +318,7 @@ describe('場に残る物', () => {
     const b = new Battle(d, [{ team: 0, formId: 'hanekake', x: -200, z: 0 }, { team: 1, formId: 'iwakura', x: 60, z: 0 }])
     d.things[kind].life = 2000
     put(b, kind, owner, -14, 0)
+    b.things[0].t = 1000 // 花は撃ち終えている。撃つと、右の技が止まってしまう
     for (let n = 0; n < times; n++) {
       fill(b)
       b.units[1].band = 'near'

@@ -11,8 +11,12 @@ export interface Sway { time: number; dt: number; /** 0: 止まっている / 1:
  */
 export type Stance = 'rest' | 'sweep' | 'slam' | 'thrust' | 'throw' | 'cast' | 'roll' | 'run' | 'upper' | 'guard'
 
+/** 通常技 / 種で決まる大技 / 固有の大技。技が終わって戻る間も、その技のまま */
+export type Weight = 'normal' | 'big' | 'own'
+
 export interface Pose {
   style: Stance
+  kind: Weight
   /** 0〜1。引いた分、出した分。roll、run、guard では out が1のまま続く */
   back: number
   out: number

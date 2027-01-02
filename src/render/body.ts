@@ -3,7 +3,7 @@ import type { Battle } from '../sim/battle.ts'
 import type { Form, Move, Unit } from '../sim/types.ts'
 import { clamp, lerp } from '../sim/math.ts'
 import { CastShadow, Holes, Outline, overlay } from './materials.ts'
-import { type Figure, Kit, type Stance } from './figure.ts'
+import { type Figure, Kit, type Stance, type Weight } from './figure.ts'
 import { type Look, type Marks, ramps } from './look/look.ts'
 
 /** 体の動きの目標値。部品ごとの形はこれを読んで決める */
@@ -14,12 +14,13 @@ interface Motion {
   shake: number
   /** 腕や玉の動き。0: 構え / -1: 引ききった / 1: 出しきった */ swing: number
   style: Stance
+  kind: Weight
   /** 前(+)後ろ(-)への傾き */ tilt: number
   /** 横への傾き。体の右が+ */ roll: number
   /** 前へ転がった角度 */ spin: number
   /** 0〜1。体の薄さ */ thin: number
 }
-const still = (): Motion => ({ lean: 0, hop: 0, stretch: 0, shake: 0, swing: 0, style: 'rest', tilt: 0, roll: 0, spin: 0, thin: 0 })
+const still = (): Motion => ({ lean: 0, hop: 0, stretch: 0, shake: 0, swing: 0, style: 'rest', kind: 'normal', tilt: 0, roll: 0, spin: 0, thin: 0 })
 
 /** 出てくる1体が降りてくる高さと、着地までの割合 */
 const DROP = 90
@@ -114,6 +115,7 @@ export class Body {
       // つるを掛けた相手へ飛び込む時は、足から蹴る
       const kick = a.focus >= 0 && d.dash !== undefined
       m.style = kick ? 'thrust' : styleOf(d)
+      m.kind = big && d.unique ? 'own' : d.kind
       const upper = m.style === 'upper'
       if (t < d.windup) {
         const p = clamp(t / d.windup, 0, 1)
@@ -237,7 +239,7 @@ export class Body {
     c.shake = goal.shake
     c.spin = goal.spin
     c.thin = goal.thin
-    if (goal.style !== 'rest') c.style = goal.style
+    if (goal.style !== 'rest') { c.style = goal.style; c.kind = goal.kind }
 
     this.group.position.set(lerp(u.px, u.x, alpha), 0, lerp(u.pz, u.z, alpha))
     let df = u.facing - u.pfacing
@@ -258,7 +260,7 @@ export class Body {
     const far = this.reach
     // 転がるときは、床ではなく体の真ん中を軸に回す
     const mid = this.top * 0.5
-    const ahead = c.lean * far + Math.sin(c.spin) * mid
+    const ahead = c.lean * far - Math.sin(c.spin) * mid
     this.inner.position.set(Math.cos(f) * ahead + sx, c.hop * far + (1 - Math.cos(c.spin)) * mid, Math.sin(f) * ahead)
     this.inner.rotation.order = 'YXZ'
     this.inner.rotation.z = -c.tilt - c.lean * 0.018 - c.spin
@@ -270,7 +272,7 @@ export class Body {
     this.contact.scale.setScalar(sh)
     const dip = Math.max(0, Math.sin(c.tilt + c.lean * 0.018))
     this.figure.pose({
-      style: c.style, back: Math.max(0, -c.swing), out: Math.max(0, c.swing), time: this.time, yaw: this.inner.rotation.y,
+      style: c.style, kind: c.kind, back: Math.max(0, -c.swing), out: Math.max(0, c.swing), time: this.time, yaw: this.inner.rotation.y,
       level: (x, y) => (y + dip * Math.max(0, x)) / (1 + Math.min(0, c.stretch)),
     })
     this.figure.sway?.({ time: this.time, dt, speed, swing: c.swing, hop: c.hop, stretch: st, energy, down, spin: c.spin })
