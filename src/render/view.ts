@@ -96,6 +96,8 @@ export class View {
   private particles = new Particles()
   private columns: { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; life: number; full: number }[] = []
   private team = 0
+  /** 見分けの試験。体の色と飾りを隠す。reset の前に決める */
+  bare = false
   private camX = 0
   private camZ = 0
   private shake = 0
@@ -177,7 +179,7 @@ export class View {
   private sync(b: Battle): void {
     for (let i = this.units.length; i < b.units.length; i++) {
       const u = b.units[i]
-      const v = new UnitView(this.scene, new Body(b.form(u), b.data.rules.relief.enter, this.look, this.marks), u.team === this.team ? this.marks.ally : this.marks.enemy, this.marks)
+      const v = new UnitView(this.scene, new Body(b.form(u), b.data.rules.relief.enter, this.look, this.marks, this.bare), u.team === this.team ? this.marks.ally : this.marks.enemy, this.marks)
       v.landed = u.action.type !== 'enter'
       this.units.push(v)
     }

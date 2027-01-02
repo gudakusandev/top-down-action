@@ -23,7 +23,7 @@ const shot = async (html, scene) => {
 }
 const sheet = await browser.newContext({ viewport: { width: 1500, height: 400 }, deviceScaleFactor: 1.5 })
 const pair = async (scene) => {
-  const [a, b] = await Promise.all([shot(before, scene), shot('dist/index.html', scene)])
+  const [a, b] = await Promise.all([shot(before, scene), shot(`${process.env.DIST ?? 'dist'}/index.html`, scene)])
   const p = await sheet.newPage()
   await p.setContent(`<style>body { margin: 0; padding: 12px; display: flex; gap: 12px; background: #0b0e12; color: #f4eddc; font: 700 17px "Noto Sans CJK JP", sans-serif } figure { margin: 0; flex: 1 } img { width: 100%; display: block; margin-top: 5px; border-radius: 6px }</style>
     <figure>前<img src="data:image/png;base64,${a}"></figure><figure>後<img src="data:image/png;base64,${b}"></figure>`)

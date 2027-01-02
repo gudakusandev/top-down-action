@@ -10,7 +10,7 @@ const browser = await chromium.launch()
 const ctx = await browser.newContext({ ...devices['iPhone 15 landscape'] })
 const measure = async (name) => {
   const page = await ctx.newPage()
-  await page.goto(`file://${resolve('dist/index.html')}?dev&scene=${name}`)
+  await page.goto(`file://${resolve(process.env.DIST ?? 'dist', 'index.html')}?dev&scene=${name}`)
   const rows = await page.evaluate(() => {
     const v = game.view
     const gl = v.renderer.getContext()

@@ -4,7 +4,7 @@ import type { Form, Move, Unit } from '../sim/types.ts'
 import { clamp, lerp } from '../sim/math.ts'
 import { CastShadow, Holes, Outline, overlay } from './materials.ts'
 import { type Figure, Kit, type Stance } from './figure.ts'
-import type { Look, Marks } from './look/look.ts'
+import { type Look, type Marks, ramps } from './look/look.ts'
 
 /** 体の動きの目標値。部品ごとの形はこれを読んで決める */
 interface Motion {
@@ -69,22 +69,22 @@ export class Body {
   /** 体の形を、データの半径に合わせる倍率 */
   private fit: number
 
-  constructor(form: Form, enterTicks: number, look: Look, marks: Marks) {
+  constructor(form: Form, enterTicks: number, look: Look, marks: Marks, bare = false) {
     this.form = form
     this.enterTicks = enterTicks
     this.marks = marks
     this.reach = Math.sqrt(form.radius / 14)
     this.outline = new Outline(this.holes, marks.ink)
     const { lamp, max, cast, contact } = look.shadow
-    const species = look.palette.species as Record<string, string[]>
+    const [main, sub] = ramps(look.palette, form, bare)
     this.dark = { cast, contact }
     this.shadow = new CastShadow(marks.ink, cast, lamp, max)
     this.contact = new THREE.Mesh(new THREE.CircleGeometry(form.radius * 0.95, 24), overlay(marks.ink, contact))
     this.contact.rotation.x = -Math.PI / 2
     this.contact.renderOrder = 1.2
     this.group.add(this.contact, this.inner)
-    this.kit = new Kit(this.inner, (ramp) => look.skin(ramp, this.holes), species[form.main], species[form.sub], marks.ink, this.outline, this.shadow)
-    this.figure = look.figure(form, this.kit)
+    this.kit = new Kit(this.inner, (ramp) => look.skin(ramp, this.holes), main, sub, marks.ink, this.outline, this.shadow)
+    this.figure = look.figure(form, this.kit, bare)
     this.fit = form.radius / this.figure.radius
     this.inner.traverse((o) => { if (o instanceof THREE.Mesh && o.material === this.outline) this.shells.push(o.geometry) })
   }

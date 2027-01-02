@@ -16,6 +16,12 @@ export interface Palette {
   danger: string
 }
 
+/** 体に使う色。bare なら、どの種も石の灰色にして、色で見分けられないようにする */
+export const ramps = (p: Palette, form: Form, bare: boolean): [string[], string[]] => {
+  const of = (s: string): string[] => p.species[bare ? 'stone' : s as Species]
+  return [of(form.main), of(form.sub)]
+}
+
 /** 体の影。火の場所 lamp から外へ倒れる。max: 高さ1あたりのずれの上限 / cast: 落ちる影の濃さ / contact: 足元の丸い影の濃さ */
 export interface ShadowStyle { lamp: THREE.Vector3; max: number; cast: number; contact: number }
 
@@ -28,7 +34,8 @@ export interface Look {
   shadow: ShadowStyle
   /** 体の材質。ramp は暗い順の5色 */
   skin(ramp: readonly string[], holes: Holes): Skin
-  figure(form: Form, kit: Kit): Figure
+  /** bare: 見分けの試験。色と飾りを隠し、メインの種の輪郭だけにする */
+  figure(form: Form, kit: Kit, bare: boolean): Figure
   /** R: 戦場の半径 */
   garden(R: number): Garden
 }

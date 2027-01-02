@@ -10,8 +10,8 @@ import { ball, merge, place } from './shapes.ts'
 
 export type V3 = [number, number, number]
 
-/** 1体を作る材料。kind: サブの種。main, sub: 暗い順の5色 / shine: 目に映る灯り */
-export interface Draft { k: Kit; kind: Species; main: string[]; sub: string[]; shine: Skin }
+/** 1体を作る材料。kind: サブの種。見分けの試験で飾りを隠す間は null で、飾りを何も付けない。main, sub: 暗い順の5色 / shine: 目に映る灯り */
+export interface Draft { k: Kit; kind: Species | null; main: string[]; sub: string[]; shine: Skin }
 
 /** 動きに遅れて付いてくる飾りの角度。引っぱられて、行き過ぎて、戻る */
 export class Trail {

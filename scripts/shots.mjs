@@ -11,7 +11,7 @@ const all = ['sample', 'sample_big', 'lantern', 'dark', 'near', 'far', 'big_slam
 const names = picked.length ? picked : all
 mkdirSync(out, { recursive: true })
 const browser = await chromium.launch()
-const url = (q) => `file://${resolve('dist/index.html')}?${q}`
+const url = (q) => `file://${resolve(process.env.DIST ?? 'dist', 'index.html')}?${q}`
 const ctx = await browser.newContext({ ...devices['iPhone 15 landscape'] })
 const errors = []
 const shoot = async (n) => {

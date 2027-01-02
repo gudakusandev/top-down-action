@@ -18,7 +18,7 @@ const ctx = await browser.newContext({ ...devices['iPhone 15 landscape'] })
 const sheet = async (name) => {
   const p = await ctx.newPage()
   p.on('pageerror', (e) => { console.error(`${name}: ${e}`); process.exitCode = 1 })
-  await p.goto(`file://${resolve('dist/index.html')}?dev&scene=act_${name}`)
+  await p.goto(`file://${resolve(process.env.DIST ?? 'dist', 'index.html')}?dev&scene=act_${name}`)
   await p.waitForTimeout(200)
   const url = await p.evaluate(([BOX, energy, speed, at, face]) => {
     const v = game.view
