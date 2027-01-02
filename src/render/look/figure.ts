@@ -56,7 +56,7 @@ const axes = new THREE.Matrix4()
  * 顔は体の向きどおりには付けず、頭の見えている丸の中で、向いている側へ決まった分だけ寄せる。
  * 体の向きどおりだと、横や奥を向いた時に目がふちでつぶれ、黒い欠片になる。
  */
-function eyes(k: Kit, shine: THREE.Material, { at, r, side, size, slant = 0, parent }: Look): () => void {
+function eyes(k: Kit, shine: THREE.Material, { at, r, side, size, slant = 0, parent }: Look): (q: Sway) => void {
   const head = k.joint(at, parent)
   head.scale.set(...r)
   const face = k.joint([0, 0, 0], head)
@@ -70,9 +70,12 @@ function eyes(k: Kit, shine: THREE.Material, { at, r, side, size, slant = 0, par
     return m
   }
   const shape: V3 = slant ? [0.75, 0.85, 1.35] : [0.75, 1.15, 1]
-  both((d) => ball(size, 10, 8).scale(...shape).rotateX(-slant * d), k.ink)
+  const lids = both((d) => ball(size, 10, 8).scale(...shape).rotateX(-slant * d), k.ink)
   const glint = both(() => ball(size * 0.36, 6, 5), shine)
-  return () => {
+  return (q) => {
+    // 倒れたら、閉じた線の目にする
+    lids.scale.y = q.down ? 0.25 : 1
+    glint.visible = !q.down
     const way = -k.root.rotation.y
     // のけぞると顔は上へ、うつむくと向いている側へ動く
     const nod = k.root.rotation.z + (parent?.rotation.z ?? 0)
@@ -155,7 +158,7 @@ function build(p: Palette, form: Form, k: Kit): Figure {
         sway(q) {
           const a = trail.step(drag(q), q.dt)
           nod(q)
-          look()
+          look(q)
           fists.forEach((g, i) => { g.position.x = stride(q, 1) * (i * 2 - 1) * 5 * s })
           const [c, n] = [Math.cos(k.root.rotation.y), Math.sin(k.root.rotation.y)]
           // 根もとは、いつも頭の向こう側に置く。手前だと、奥を向いた時に両目の間をふさいで、くちばしに見える
@@ -184,7 +187,7 @@ function build(p: Palette, form: Form, k: Kit): Figure {
       return {
         height: 16, parts,
         sway(q) {
-          look()
+          look(q)
           const a = trail.step(drag(q), q.dt)
           // 三日月の背を、いつも体の外へ向ける
           tail.rotation.y = -Math.atan2(tail.position.z, tail.position.x)
@@ -222,13 +225,13 @@ function build(p: Palette, form: Form, k: Kit): Figure {
         k.add(place(rock(1, 20 + d, 0, 0.09), [-1, -2, 4 * d], [0, 0.5 * d, 0], [15, 10.5, 13]), k.main, [0, 0, 0], { parent: j })
         parts.push(j)
       }
-      const [trail, nod] = [new Trail(70, 6), follow(head, 1.7)]
+      const [trail, nod] = [new Trail(70, 6), follow(head, Math.sqrt(3))]
       return {
         height: 54, parts,
         sway(q) {
           const a = trail.step(drag(q), q.dt)
           nod(q)
-          look()
+          look(q)
           tufts.forEach((j, i) => j.rotation.set(Math.sin(q.time * 1.5 + i * 2) * 0.07, 0, a * 0.4 + Math.sin(q.time * 1.9 + i) * 0.06))
         },
       }
@@ -256,7 +259,7 @@ function build(p: Palette, form: Form, k: Kit): Figure {
       const orb = k.joint()
       const pearl = k.joint([0, 0, 0], orb)
       const spot = new THREE.Vector3()
-      k.add(sized(ball(4, 12, 8)), k.skin(pale(p.species[form.look.sub as keyof Palette['species']])), [0, 0, 0], { parent: pearl })
+      k.add(sized(ball(4, 12, 8)), k.skin(pale(p.species[form.look.sub as keyof Palette['species']])), [0, 0, 0], { parent: pearl, cast: false })
       parts.push(orb)
       const [trail, nod, slide] = [new Trail(90, 8), follow(head, 1), new Trail(60, 13)]
       let hand = 1
@@ -265,18 +268,18 @@ function build(p: Palette, form: Form, k: Kit): Figure {
         sway(q) {
           const a = trail.step(drag(q), q.dt)
           nod(q)
-          look()
+          look(q)
           const beat = Math.sin(q.time * 2.6)
           wings.forEach((j, i) => { const d = i * 2 - 1; j.rotation.set(0, Math.PI + d * (1.25 + beat * 0.08 + q.hop * 0.02 - a * 0.3), -0.4 + beat * 0.07 + a * 0.5 + Math.min(1, q.hop / 20) * 0.6) })
           // 体が傾いても、月は頭の真上に残す。一緒に傾けると、頭に重なってかぶり物に見える
           const level = sky.quaternion.copy(k.root.quaternion).invert()
-          // 大技の溜めで玉を掲げる間は、ふくらんだ三日月に抱かせる。月が満ちていくように見え、顔もふさがない。
-          // 玉と月の間は空ける。くっつくと、1つの丸に見える
+          // 大技の溜めで玉を掲げる間は、三日月の口を上へ向け、両端の上に玉を浮かせる。
+          // 月を太らせて玉を抱かせると、頭と同じ大きさの丸が積み重なって、頭が2つあるように見える
           const full = THREE.MathUtils.smoothstep(orb.position.y / s, 28, 42)
-          moon.rotation.set(-0.96, 0, full * 0.6)
+          moon.rotation.set(-0.96, 0, full * 1.12)
           moon.position.copy(head.position).applyQuaternion(k.root.quaternion).add(lean.set(0, 21 + Math.sin(q.time * 2.1) * 0.8 + full * 2, -8).multiplyScalar(s))
-          moon.scale.setScalar(1 + full * 0.65)
-          spot.set(3.6, 1.8, 0).applyEuler(moon.rotation).multiplyScalar(moon.scale.x * s).add(moon.position).applyQuaternion(level).sub(orb.position).divideScalar(orb.scale.x)
+          moon.scale.setScalar(1 + full * 0.25)
+          spot.set(9.9, 4.8, 0).applyEuler(moon.rotation).multiplyScalar(moon.scale.x * s).add(moon.position).applyQuaternion(level).sub(orb.position).divideScalar(orb.scale.x)
           // ふだんは、画面で体の横に浮かべる。体の前だと、胸のボタンや鼻に見える。打つ時だけ正面へ出す
           const right = Math.cos(k.root.rotation.y)
           if (Math.abs(right) > 0.25) hand = Math.sign(right)

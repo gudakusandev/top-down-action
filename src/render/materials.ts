@@ -26,6 +26,11 @@ export const HOLE_GLSL = `uniform vec3 holes[${HOLES}];
             if (d < holes[i].z && mod(c.x + c.y, 2.0) > 0.5) return true;
           }
           return false;
+        }
+        // 体を薄くする間引き。体と輪郭線で同じ画素を抜き、抜けた所に線の色が出ないようにする。0.25 で4画素に1つ
+        bool thinned(float fade){
+          vec2 i = floor(gl_FragCoord.xy), a = mod(i, 2.0), b = mod(floor(i / 2.0), 2.0);
+          return fade > ((2.0 * a.x + 3.0 * a.y - 4.0 * a.x * a.y) * 4.0 + 2.0 * b.x + 3.0 * b.y - 4.0 * b.x * b.y + 0.5) / 16.0;
         }`
 
 /** 体に使う材質の約束。気力、被弾の光り、回避中の透けを同じように受け取る */
@@ -43,7 +48,7 @@ export function soften(g: THREE.BufferGeometry): THREE.InstancedBufferGeometry {
   if (!g.getAttribute('soft')) smooth(g)
   const out = new THREE.InstancedBufferGeometry()
   out.setIndex(g.index)
-  for (const k of ['position', 'normal', 'soft']) out.setAttribute(k, g.getAttribute(k))
+  for (const k of ['position', 'soft']) out.setAttribute(k, g.getAttribute(k))
   out.instanceCount = 1
   return out
 }
@@ -85,9 +90,10 @@ export class CastShadow extends THREE.ShaderMaterial {
       vertexShader: `uniform vec4 lamp;
         void main(){
           vec4 w = modelMatrix * vec4(position, 1.0);
-          // 火から遠いほど、影は長く倒れる
+          // 火から遠いほど、影は長く倒れる。頭より高い所の影は詰める。高く上げた手の影が体から離れると、地面の穴に見える
+          float h = max(w.y, 0.0);
           vec2 away = w.xz - lamp.xz; float far = length(away);
-          w.xz += away / max(far, 1.0) * min(far / lamp.y, lamp.w) * max(w.y, 0.0);
+          w.xz += away / max(far, 1.0) * min(far / lamp.y, lamp.w) * (min(h, 26.0) + max(h - 26.0, 0.0) * 0.3);
           w.y = 0.0;
           gl_Position = projectionMatrix * viewMatrix * w;
         }`,
@@ -98,18 +104,18 @@ export class CastShadow extends THREE.ShaderMaterial {
 
 /**
  * 裏面を少し膨らませて描く輪郭線。1単位 = 1画素。形は soften を通しておく。
- * 2つ目に描く分は暗い縁。ふだんは線の外に置き、色の線を、同じ色の足元の輪から離す。
- * 大技の間は線の内に置く。赤い線は赤い範囲に溶けるので、体を縁だけで範囲から切り抜く。
+ * 2つ目に描く分は縁。描くのは、狙われている時、大技中、打たれた時だけ。暗い縁を線の外に置き、色の線を、同じ色の足元の輪から離す。
+ * 大技の間だけは、敵味方の色の縁を線の内に置く。線が危険色になっても、だれの体かが分かる。
  */
 export class Outline extends THREE.ShaderMaterial {
   constructor(holes: Holes, ink: THREE.Color) {
     super({
       side: THREE.BackSide,
-      uniforms: { holes: { value: holes.list }, col: { value: new THREE.Color() }, width: { value: 1.2 }, ink: { value: ink }, inside: { value: false } },
-      vertexShader: `uniform float width; uniform bool inside; uniform vec3 col; uniform vec3 ink; attribute vec3 soft; varying vec3 vC;
+      uniforms: { holes: { value: holes.list }, col: { value: new THREE.Color() }, width: { value: 1.2 }, ink: { value: ink }, side: { value: new THREE.Color() }, inside: { value: false }, fade: { value: 0 } },
+      vertexShader: `uniform float width; uniform bool inside; uniform vec3 col; uniform vec3 ink; uniform vec3 side; attribute vec3 soft; varying vec3 vC;
         void main(){
           bool rim = gl_InstanceID == 1;
-          vC = rim ? ink : col;
+          vC = rim ? (inside ? side : ink) : col;
           vec4 p = modelViewMatrix * vec4(position, 1.0);
           p.xyz += normalize(normalMatrix * soft) * (!rim ? width : inside ? 1.2 : width + 1.4);
           // 同じ画素にある地面の奥行き。縁は地面のすぐ上に置き、体にも線にも重ねず、地面の印だけを隠す
@@ -118,9 +124,9 @@ export class Outline extends THREE.ShaderMaterial {
           p.z = !rim ? max(p.z - 5.0, ground + 0.6) : inside ? max(p.z - 4.0, ground + 0.9) : ground + 0.3;
           gl_Position = projectionMatrix * p;
         }`,
-      fragmentShader: `varying vec3 vC;
+      fragmentShader: `varying vec3 vC; uniform float fade;
         ${HOLE_GLSL}
-        void main(){ if (holed()) discard; gl_FragColor = vec4(vC, 1.0); }`,
+        void main(){ if (holed() || thinned(fade)) discard; gl_FragColor = vec4(vC, 1.0); }`,
     })
   }
   set(c: THREE.Color, width: number, inside: boolean): void {

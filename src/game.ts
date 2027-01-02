@@ -73,7 +73,7 @@ export class Game {
     const p = PALETTE
     const s = this.stage.root.style
     const rgb = (hex: string): string => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(' ')
-    for (const [k, v] of Object.entries({ ink: p.ground[0], panel: p.ground[1], button: p.ground[3], line: p.ground[5], text: p.text, ally: p.ally, enemy: p.enemy, danger: p.danger, 'ink-rgb': rgb(p.ground[0]), 'text-rgb': rgb(p.text) })) s.setProperty(`--${k}`, v)
+    for (const [k, v] of Object.entries({ ink: p.ground[0], panel: p.ground[1], button: p.ground[3], line: p.ground[5], text: p.text, ally: p.ally, enemy: p.enemy, danger: p.danger, 'ink-rgb': rgb(p.ground[0]), 'panel-rgb': rgb(p.ground[1]), 'text-rgb': rgb(p.text) })) s.setProperty(`--${k}`, v)
   }
 
   private show(playing: boolean): void {

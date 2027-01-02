@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { type CastShadow, type Outline, type Skin, soften } from './materials.ts'
 
 /** 飾りをゆらすための、いまの体の様子 */
-export interface Sway { time: number; dt: number; /** 0: 止まっている / 1: いちばん速い */ speed: number; /** -1: 引ききった / 1: 出しきった */ swing: number; hop: number; stretch: number; /** 0〜1 */ energy: number }
+export interface Sway { time: number; dt: number; /** 0: 止まっている / 1: いちばん速い */ speed: number; /** -1: 引ききった / 1: 出しきった */ swing: number; hop: number; stretch: number; /** 0〜1 */ energy: number; /** 倒れた。目を閉じる */ down: boolean }
 
 /**
  * 体の形。床は y=0、手前の向きは +x、中型の半径は14。

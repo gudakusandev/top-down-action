@@ -37,8 +37,7 @@ export class LampSkin extends THREE.ShaderMaterial implements Skin {
         ${LIGHT_GLSL} ${HOLE_GLSL}
         void main(){
           if (holed()) discard;
-          vec2 c = mod(floor(gl_FragCoord.xy), 2.0);
-          if (fade > (c.x + c.y * 2.0 - 2.0 * c.x * c.y) * 0.25 + 0.125) discard;
+          if (thinned(fade)) discard;
           vec3 n = normalize(vN);
           vec3 l = flame.xyz - vW;
           float far = length(l.xz);

@@ -1,4 +1,5 @@
-import { defineConfig, type Plugin } from 'vite'
+import type { Plugin } from 'vite'
+import { defineConfig } from 'vitest/config'
 
 /** 公開用に、スクリプトと見た目を1つのHTMLに埋め込む */
 function singleFile(): Plugin {
@@ -28,4 +29,5 @@ export default defineConfig({
   base: './',
   build: { target: 'safari16', cssCodeSplit: false, modulePreload: false, chunkSizeWarningLimit: 1200 },
   plugins: [singleFile()],
+  test: { testTimeout: 30_000 }, // 何百戦も回す試験があり、ほかの作業と重なると既定の5秒を超える
 })

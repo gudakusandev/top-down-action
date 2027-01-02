@@ -10,14 +10,11 @@ import type { Palette } from './look/look.ts'
  */
 export interface Garden {
   group: THREE.Group
-  update?(f: GardenFrame): void
-  /** group の中の形と材質は View が捨てる。それ以外(テクスチャなど)を捨てる */
-  dispose?(): void
+  /** 火のゆらぎと草のゆれを進める。time は秒 */
+  update(time: number): void
 }
-/** x, z: 画面の真ん中の地面 / width, height: 描画の画素数 / units: 場に居る体 */
-export interface GardenFrame { time: number; dt: number; x: number; z: number; width: number; height: number; units: { x: number; z: number; r: number; up: boolean }[] }
 
-/** 描く順番。地面の印は 2 以上なので、庭の物はそれより下に置く */
+/** 描く順番。地面の印は、足元の輪の下地の 1.52 から上。庭の物はそれより下に置く */
 export const ORDER = { soil: -10, floor: -5, shadow: 1, fog: 1.5 }
 
 export type PropKind = 'lantern' | 'pot' | 'can' | 'geta' | 'geta_over' | 'broom' | 'engawa'

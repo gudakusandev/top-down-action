@@ -22,5 +22,5 @@ describe('連打', () => {
     ['test_small', 'tap4', 'test_small', 35], ['test_small', 'tap7', 'test_small', 27], ['test_small', 'tap_beat2', 'test_small', 53], ['test_small', 'tap_pair', 'test_small', 50],
     ['test_small', 'tap_both', 'test_small', 58], ['test_small', 'tap_bite', 'test_small', 61], ['test_huge', 'tap4', 'test_huge', 12], ['test_huge', 'tap4c', 'test_huge', 14],
     ['test_huge', 'tap_pair', 'test_huge', 28],
-  ])('%s の %s は、%s の「ふつう」に %i%% を超えて勝てない', (me, bot, foe, most) => expect(wins(me, bot, foe)).toBeLessThanOrEqual(most))
+  ])('%s の %s は、%s の「ふつう」に %i パーセントを超えて勝てない', (me, bot, foe, most) => expect(wins(me, bot, foe)).toBeLessThanOrEqual(most))
 })

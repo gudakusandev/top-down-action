@@ -13,7 +13,8 @@ interface Motion {
   shake: number
   /** 腕や玉の動き。0: 構え / -1: 引ききった / 1: 出しきった */ swing: number
   style: 'rest' | 'sweep' | 'slam' | 'thrust' | 'throw' | 'cast'
-  tilt: number
+  /** 前(+)後ろ(-)への傾き */ tilt: number
+  /** 横への傾き。体の右が+ */ roll: number
 }
 
 /** 出てくる1体が降りてくる高さと、着地までの割合 */
@@ -45,7 +46,9 @@ export class Body {
   private shells: THREE.InstancedBufferGeometry[] = []
   /** 後ろに隠れた相手を見せるために、体を透かす場所 */
   holes = new Holes()
-  private cur: Motion = { lean: 0, hop: 0, stretch: 0, shake: 0, swing: 0, style: 'rest', tilt: 0 }
+  private cur: Motion = { lean: 0, hop: 0, stretch: 0, shake: 0, swing: 0, style: 'rest', tilt: 0, roll: 0 }
+  /** 近距離型の両手を画面の左右へ開く向き。溜めの途中では入れ替えない */
+  private hand = 1
   private level = 2
   private flash = 0
   private time = Math.random() * 10
@@ -80,7 +83,7 @@ export class Body {
   private motion(u: Unit, move: (id: string) => Move, alpha: number): Motion {
     const a = u.action
     const t = u.freeze > 0 || a.type === 'idle' ? (a.type === 'idle' ? 0 : a.t) : a.t - 1 + alpha
-    const m: Motion = { lean: 0, hop: 0, stretch: 0, shake: 0, swing: 0, style: 'rest', tilt: 0 }
+    const m: Motion = { lean: 0, hop: 0, stretch: 0, shake: 0, swing: 0, style: 'rest', tilt: 0, roll: 0 }
     if (a.type === 'enter') {
       // 上から降りてきて、着地で一度つぶれる
       const q = clamp(t / (this.enterTicks * LAND), 0, 1)
@@ -125,24 +128,35 @@ export class Body {
         m.swing = (1 - r) ** 2
         m.lean = (big ? 5 : 6) * (1 - r) ** 2
         if (big) {
-          // 大技のあとは、つぶれたままうなだれ、遅れて起き上がる。隙だと分かるようにする
-          m.stretch = -0.24 * (1 - smoothstep(r, 0.4, 0.75)) + 0.1 * Math.sin(smoothstep(r, 0.6, 1) * Math.PI)
-          m.tilt = 0.26 * (1 - smoothstep(r, 0.45, 0.85))
+          // 大技のあとは、つぶれたままうなだれる。立ち上がるのは動ける直前にし、まだ殴れる間は隙に見せる
+          m.stretch = -0.24 * (1 - smoothstep(r, 0.6, 0.9)) + 0.1 * Math.sin(smoothstep(r, 0.8, 1) * Math.PI)
+          m.tilt = 0.26 * (1 - smoothstep(r, 0.65, 0.95))
+        } else if (d.recovery >= 25) {
+          // 隙の長い通常技も、前のめりのまま少し止まる
+          const tired = 1 - smoothstep(r, 0.6, 0.9)
+          m.stretch = -0.12 * tired
+          m.tilt = 0.15 * tired
         } else m.stretch = 0.16 * Math.cos(r * 7) * (1 - r)
       }
     } else if (a.type === 'dodge') {
+      // 進む側へ倒れこみ、止まる時に反対へふんばる
       const q = clamp(t / 13, 0, 1)
+      const rest = clamp((t - 13) / 8, 0, 1)
+      const e = t < 13 ? 0.35 * Math.min(1, t / 3) : -0.15 * (1 - rest)
+      const [cos, sin] = [Math.cos(u.facing), Math.sin(u.facing)]
       m.hop = Math.sin(q * Math.PI) * 6
-      m.stretch = -0.22 * Math.sin(q * Math.PI)
+      m.stretch = t < 13 ? -0.22 * Math.sin(q * Math.PI) : -0.2 * (1 - rest)
+      m.tilt = (a.dx * cos + a.dz * sin) * e
+      m.roll = (a.dz * cos - a.dx * sin) * e
     } else if (a.type === 'stun') {
       m.lean = -4 * (1 - t / a.ticks)
       m.tilt = -0.35 * (1 - t / a.ticks)
       m.stretch = -0.2 * Math.cos((t / a.ticks) * 8) * (1 - t / a.ticks)
       m.shake = u.freeze > 0 ? 1.6 : 0.4
     } else if (a.type === 'down') {
-      const q = clamp(t / 30, 0, 1)
-      m.stretch = -0.75 * easeOut(q)
-      m.tilt = -0.5 * (1 - q)
+      // すぐに崩れ落ち、一度だけ小さく弾む
+      m.stretch = -0.45 * easeOut(clamp(t / 8, 0, 1)) + 0.12 * Math.sin(clamp((t - 8) / 9, 0, 1) * Math.PI)
+      m.tilt = -0.5 * (1 - clamp(t / 30, 0, 1))
     } else {
       // 進む向きへ体を傾け、1歩ごとに弾む
       const step = Math.sin((this.time * 17) / this.reach)
@@ -159,8 +173,10 @@ export class Body {
     const goal = this.motion(u, move, alpha)
     const c = this.cur
     const k = 1 - Math.exp(-dt * 32)
-    for (const key of ['lean', 'stretch', 'swing', 'tilt'] as const) c[key] = lerp(c[key], goal[key], k)
-    c.hop = goal.hop
+    for (const key of ['lean', 'stretch', 'swing', 'tilt', 'roll'] as const) c[key] = lerp(c[key], goal[key], k)
+    const down = u.action.type === 'down'
+    // 空中で打たれた体は、その高さから落とす
+    c.hop = down || u.action.type === 'stun' ? Math.max(0, c.hop - dt * 225) : goal.hop
     c.shake = goal.shake
     if (goal.style !== 'rest') c.style = goal.style
 
@@ -179,11 +195,14 @@ export class Body {
     this.inner.position.set(Math.cos(f) * c.lean * far + sx, c.hop * far, Math.sin(f) * c.lean * far)
     this.inner.rotation.order = 'YXZ'
     this.inner.rotation.z = -c.tilt - c.lean * 0.018
-    this.inner.scale.set(1 - st * 0.55, 1 + st, 1 - st * 0.55)
+    this.inner.rotation.x = c.roll
+    // 縮んだ分だけ横へ広がる。倒れた体は広げない。立っていた時より大きく見えるため
+    const wide = 1 - st * (down ? 0.2 : 0.55)
+    this.inner.scale.set(wide, 1 + st, wide)
     const sh = clamp(1 - c.hop / 60, 0.5, 1)
     this.contact.scale.setScalar(sh)
     this.pose(c)
-    this.figure.sway?.({ time: this.time, dt, speed, swing: c.swing, hop: c.hop, stretch: st, energy })
+    this.figure.sway?.({ time: this.time, dt, speed, swing: c.swing, hop: c.hop, stretch: st, energy, down })
 
     // 気力が多いほど明るい3色を使う。境目でちらつかないよう、少し行き過ぎてから替える
     if (energy > (this.level + 1) / 3 + 0.02) this.level = Math.min(2, this.level + 1)
@@ -194,21 +213,24 @@ export class Body {
     const pulse = big ? 0.5 + 0.5 * Math.sin(this.time * (a.aimed ? 50 : 20)) : 0
     // 倒れた体が消えるときは、影も一緒に薄くする
     const gone = a.type === 'down' ? clamp((a.t - 30) / 40, 0, 1) : 0
+    const fade = gone > 0 ? gone : a.type === 'dodge' && a.t <= 10 ? 0.25 : 0
     const soft = Math.min(1, 1 / this.reach) // 大きい体は、光る面が広いので弱める
     for (const m of this.kit.skins) {
       m.level(this.level)
       // 当たりも大技も、合図の主役は輪郭線。体の面は形と目と型の色が残るだけ染める
       if (this.flash > 0) m.tint(this.marks.text, 0.35 * soft)
       else m.tint(this.marks.danger, pulse * 0.2 * soft)
-      m.fade = gone > 0 ? gone : a.type === 'dodge' && a.t <= 10 ? 0.3 : 0
+      m.fade = fade
     }
     this.contact.material.opacity = this.dark.contact * (1 - gone)
     this.shadow.uniforms.opacity.value = this.dark.cast * (1 - gone)
     this.group.visible = gone < 1
     const hit = this.flash > 0
-    this.outline.set(hit ? this.marks.text : big ? this.marks.danger : team, line + (hit ? 1 : big ? 1 + pulse : 0), big && !hit)
+    // 当たった瞬間も、敵味方の色は消さない。体の面を白くし、線を太くして知らせる
+    this.outline.set(big && !hit ? this.marks.danger : team, line + (hit ? 1 : big ? 1 + pulse : 0), big && !hit)
     for (const g of this.shells) g.instanceCount = locked || big || hit ? 2 : 1
-    this.outline.visible = !(a.type === 'down' && a.t > 30)
+    this.outline.uniforms.fade.value = fade
+    this.outline.uniforms.side.value = team
   }
 
   private pose(c: Motion): void {
@@ -223,10 +245,15 @@ export class Body {
     if (shape === 'small') {
       // 尾を後ろで溜めて、体の横から前へ振り出す
       const p = this.figure.parts[0]
-      const ang = Math.PI * (1 + back * 0.25) - out * Math.PI * 0.9
+      const ang = Math.PI * (c.style === 'sweep' ? 1 - back * 0.25 + out * 1.25 : 1 + back * 0.25 - out * 0.9)
       const far = 10 + back * 2 + out * 5
       p.position.set(Math.cos(ang) * far, 6 + back * 5 + Math.sin(this.time * 9) * 0.5, Math.sin(ang) * far)
       p.scale.setScalar(1 + back * 0.5)
+      if (c.style === 'slam' && back > 0) {
+        // 大技だけは、尾を頭の上へ大きく掲げる。通常技と形で見分けさせる
+        p.position.set(lerp(-10, -2, back), 6 + back * 22, 0)
+        p.scale.setScalar(1 + back * 0.9)
+      }
     } else if (shape === 'huge') {
       this.figure.parts.forEach((p, i) => {
         const k = i === 0 ? -1 : 1
@@ -266,16 +293,19 @@ export class Body {
           x = Math.cos(ang - 0.9 * (1 - out)) * reach
           z = Math.sin(ang - 0.9 * (1 - out)) * reach
         } else if (c.style === 'slam') {
-          // 両手を頭の上で組んで掲げる。左右に開くと、横向きの時に手前の手が顔に重なる
-          x = 8 - back * 6 + out * 18
+          // 両手を頭の上へ掲げ、いつも画面の左右へ開く。体の向きで開くと、横向きの時に両手と角が1本の柱に見える
+          const yaw = this.inner.rotation.y
+          if (back < 0.02) this.hand = Math.sin(yaw) < 0 ? -1 : 1
+          const open = back * k * 8.5 * this.hand
+          x = 8 - back * 6 + out * 18 + Math.cos(yaw) * open
           y = 8 + back * 42
-          z = k * (12.5 - back * 7 - out * 5)
+          z = k * (12.5 - back * 12.5 - out * 5) + Math.sin(yaw) * open
         } else if (c.style === 'thrust') {
           x = 8 - back * 12 + out * 26
           z = k * (12.5 - out * 8)
         } else if (c.style === 'throw' && i === 0) {
           x = 8 - back * 16 + out * 16
-          y = 8 + back * 10
+          y = 8 + back * 24 // 頭の向こう側の手で投げる時も、手が頭の上に見える高さ
         }
         p.position.set(x * s, level(x, y) * s, z * s)
         p.scale.setScalar(c.style === 'slam' ? 1 + back * 0.3 : 1)
@@ -287,7 +317,7 @@ export class Body {
       let z = 0
       let size = 1
       if (c.style === 'sweep') {
-        const ang = -back * 1.6 + out * 1.4
+        const ang = -back * 1.1 + out * 1.4
         x = Math.cos(ang) * (13 + out * 17)
         z = Math.sin(ang) * (13 + out * 17)
         y = 20 - out * 8

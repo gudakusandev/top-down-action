@@ -56,9 +56,9 @@ class UnitView {
   landed = true
   constructor(scene: THREE.Scene, body: Body, team: THREE.Color, c: Marks) {
     this.body = body
-    this.ringBack = new Strip(footing(overlay(c.ink, 0.6)), 1.5)
-    this.ringFull = new Strip(overlay(team, 0.28), 1.55)
-    // 赤い範囲の中でも気力が読めるように、輪は危険色より後に描く
+    this.ringBack = new Strip(footing(overlay(c.ink, 0.6)), 1.52)
+    // 赤い範囲の中でも気力と敵味方が読めるように、輪は危険色より後に描く
+    this.ringFull = new Strip(overlay(team, 0.28), 8.4)
     this.ring = new Strip(overlay(team, 1), 8.5)
     this.ringThrough = new Strip(overlay(team, 0.15, true), 5)
     this.zone = new Strip(around(overlay(team, 0.1)), 2)
@@ -67,7 +67,7 @@ class UnitView {
     this.dangerFill = new Strip(overlay(c.danger, 0.5), 7)
     this.dangerEdge = new Edge(lineMat(c.danger), 8)
     this.swing = new Strip(overlay(c.text, 0.8), 8.2)
-    this.bigMark = new Strip(around(overlay(team, 1)), 4)
+    this.bigMark = new Strip(overlay(team, 1), 4)
     this.just = new Strip(overlay(c.text, 1), 11)
     scene.add(this.bigMark.mesh, this.just.mesh, body.group, this.ringBack.mesh, this.ringFull.mesh, this.ring.mesh, this.ringThrough.mesh, this.zone.mesh, this.edgeBack.mesh, this.danger.mesh, this.dangerFill.mesh, this.dangerEdge.line, this.swing.mesh)
     for (let i = 0; i < 3; i++) {
@@ -160,7 +160,6 @@ export class View {
       if (o instanceof THREE.InstancedMesh) o.dispose()
       if (!this.shared.has(o.material)) o.material.dispose()
     })
-    this.garden?.dispose?.()
     this.scene.clear()
     this.shots.clear()
     this.columns = []
@@ -341,7 +340,7 @@ export class View {
       if (c.life <= 0) { this.scene.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh.material.dispose() }
     }
     this.columns = this.columns.filter((c) => c.life > 0)
-    this.garden.update?.({ time: this.time, dt, x: px, z: py / this.sin, width: this.width, height: this.height, units: this.units.map((v, i) => ({ x: v.body.group.position.x, z: v.body.group.position.z, r: b.form(b.units[i]).radius, up: b.units[i].hp > 0 })) })
+    this.garden.update(this.time)
     this.particles.update(dt)
     this.renderer.render(this.scene, this.camera)
   }
@@ -389,10 +388,11 @@ export class View {
     }
     v.ringBack.set(arcPairs(x, z, form.radius * 0.5, r1 + 1, 0, Math.PI * 2, 60))
     const fill = ring(Math.PI / 2 - half, Math.PI / 2 + half)
-    v.ringFull.set(arcPairs(x, z, r0, r1, Math.PI / 2 - FULL, Math.PI / 2 + FULL, 60))
+    v.ringFull.set(ring(Math.PI / 2 - FULL, Math.PI / 2 + FULL))
     v.ring.set(fill)
     v.ringThrough.set(fill)
-    v.ring.mesh.material.opacity = wob ? 0.55 + 0.25 * Math.sin(this.time * 9) : 1
+    // ゆらいでいても、満ちた所とうすい所の差は残す
+    v.ring.mesh.material.opacity = wob ? 0.82 + 0.18 * Math.sin(this.time * 9) : 1
     v.ring.mesh.visible = alive && half > 0.02
     v.ringBack.mesh.visible = alive
     v.ringFull.mesh.visible = alive
@@ -456,7 +456,8 @@ export class View {
       const [base0, fill0, base1, fill1] = ours ? DANGER_OWN : DANGER_FOE
       v.danger.mesh.material.opacity = a.aimed ? base1 : base0
       v.dangerFill.mesh.material.opacity = a.aimed ? fill1 : fill0
-      v.dangerEdge.line.material.color.copy(fill >= 1 && a.t <= m.windup && !ours ? this.marks.text : this.marks.danger)
+      // 縁の色で、だれの技かを分ける。自分の範囲は自分の色、相手の範囲は赤で、よける時に白く光る
+      v.dangerEdge.line.material.color.copy(ours ? this.marks.ally : fill >= 1 && a.t <= m.windup ? this.marks.text : this.marks.danger)
     }
 
     v.justLife = Math.max(0, v.justLife - dt)
@@ -496,8 +497,8 @@ export class View {
         const core = new THREE.Mesh(new THREE.SphereGeometry(r * 0.62, 8, 6), this.coreMat)
         shell.scale.x = core.scale.x = long
         shell.position.y = core.position.y = 11
-        core.position.y += 3
-        core.position.z += 2
+        // 白い芯は、大きい弾でも殻の上へ出す
+        core.position.y += r * 0.7
         const sh = new THREE.Mesh(new THREE.CircleGeometry(r, 12), this.shotShadow)
         sh.rotation.x = -Math.PI / 2
         sh.scale.x = long

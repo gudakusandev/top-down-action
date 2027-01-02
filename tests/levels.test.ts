@@ -13,7 +13,7 @@ describe('人の代役が勝てる割合', () => {
   }
   it.each([
     ['rookie', 'easy', 70, 100], ['rookie', 'standard', 22, 65], ['learner', 'standard', 30, 65], ['player', 'standard', 62, 92], ['rookie', 'strong', 0, 35],
-  ])('%s は「%s」に、どの組でも %i〜%i%% 勝つ', (bot, ai, low, high) => {
+  ])('%s は「%s」に、どの組でも %i〜%i パーセント勝つ', (bot, ai, low, high) => {
     for (const p of PAIRS) {
       const w = wins(bot, ai, p)
       expect(w, p.join(' → ')).toBeGreaterThanOrEqual(low)

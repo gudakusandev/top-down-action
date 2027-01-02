@@ -108,9 +108,9 @@ function gardenMaterial(p: Palette, flame: Flame, time: THREE.IUniform): THREE.S
         lv -= 1.3 * smoothstep(27.0, 20.0, far) * smoothstep(40.0, 30.0, vW.y);
         // 明るい地面からの照り返し。立った面の下ほど明るい
         lv += f * f * 2.2 * (1.0 - abs(n.y)) * smoothstep(60.0, 0.0, vW.y);
-        int k = vT > 9.0 ? (n.y > 0.3 ? 9 : 8) : int(clamp(floor(lv + 0.5), 1.0, 7.0));
+        int k = int(clamp(floor(lv + 0.5), 1.0, 7.0));
         // 灯りの届かない所の明るい面は、黄土でなく月の藍にする
-        if (f < 0.34 && k > 4 && vT < 9.0) k = k > 5 ? 9 : 8;
+        if (f < 0.34 && k > 4) k = k > 5 ? 9 : 8;
         vec3 col = g[0]; for (int i = 1; i < 10; i++) if (i == k) col = g[i];
         gl_FragColor = vec4(col, 1.0);
       }`,
@@ -171,8 +171,8 @@ function pieces(kind: PropKind): [THREE.BufferGeometry, number][] {
         [place(box(56, 7, 33), [0, 17, 0]), 1.6], ...[-28, 28].map((x): [THREE.BufferGeometry, number] => [place(prism(16.5, 16.5, 7, 12), [x, 17, 0]), 1.6]),
         ...[-9, 0, 9].map((z): [THREE.BufferGeometry, number] => [place(box(74 - Math.abs(z), 0.4, 1.3), [0, 20.6, z]), 0]),
         ...[-17, 17].map((x): [THREE.BufferGeometry, number] => [place(box(8, 14, 33), [x, 7, 0]), 0.2]),
-        // 鼻緒は太く、木と違う色に。これが見えないと、ただの板に見える
-        ...[-1, 1].map((d): [THREE.BufferGeometry, number] => [tube([[21, 21, 0], [7, 31, 7 * d], [-9, 31, 13 * d], [-20, 20, 15 * d]], 3.3), 10]),
+        // 鼻緒は太く、木より暗く。見えないと、ただの板に見える。明るいと、ボタンのわきの記号に見える
+        ...[-1, 1].map((d): [THREE.BufferGeometry, number] => [tube([[21, 21, 0], [7, 31, 7 * d], [-9, 31, 13 * d], [-20, 20, 15 * d]], 3.3), 0]),
       ]
     case 'broom':
       return [
@@ -385,10 +385,10 @@ export function lampGarden(p: Palette, R: number, flame: Flame): Garden {
 
   return {
     group,
-    update(f) {
-      time.value = f.time
+    update(t) {
+      time.value = t
       // 周期の違う3つの波を足して、くり返しに見えない、ゆっくりした火のゆらぎにする
-      flame.value.w = 1 + Math.sin(f.time * 1.9) * 0.025 + Math.sin(f.time * 3.7 + 1) * 0.018 + Math.sin(f.time * 0.6) * 0.02
+      flame.value.w = 1 + Math.sin(t * 1.9) * 0.025 + Math.sin(t * 3.7 + 1) * 0.018 + Math.sin(t * 0.6) * 0.02
     },
   }
 }

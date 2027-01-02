@@ -1,4 +1,4 @@
-:root { --ink: #0a0e13; --panel: #131b21; --button: #1e2b31; --line: #314346; --text: #f4eddc; --soft: #a9b3a8; --ally: #56d6d2; --enemy: #ffb347; --danger: #ff3d6e; --ink-rgb: 10 14 19; --text-rgb: 244 237 220; }
+:root { --ink: #0a0e13; --panel: #131b21; --button: #1e2b31; --line: #314346; --text: #f4eddc; --soft: #a9b3a8; --ally: #56d6d2; --enemy: #ffb347; --danger: #ff3d6e; --ink-rgb: 10 14 19; --panel-rgb: 19 27 33; --text-rgb: 244 237 220; }
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--ink); color: var(--text);
   font-family: "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", sans-serif; -webkit-text-size-adjust: 100%; }
@@ -28,7 +28,8 @@ body { position: fixed; inset: 0; }
 .en { height: calc(5px * var(--k)); margin-top: 3px; }
 .hp i, .hp b, .en i { position: absolute; inset: 0; transform-origin: 0 50%; }
 .foe .hp i, .foe .hp b, .foe .en i { transform-origin: 100% 50%; }
-.hp i { background: color-mix(in srgb, var(--team) 60%, var(--ink)); }
+/* color-mix は古い iOS 16 で使えないので、暗い膜を重ねて同じ色にする */
+.hp i { background: linear-gradient(rgb(var(--ink-rgb) / .4), rgb(var(--ink-rgb) / .4)), var(--team); }
 .hp.live i { background: var(--team); }
 .hp b { background: var(--text); }
 .en i { background: var(--text); }
@@ -56,7 +57,7 @@ body { position: fixed; inset: 0; }
 .knob { position: absolute; width: calc(48px * var(--k)); height: calc(48px * var(--k)); left: calc(-24px * var(--k)); top: calc(-24px * var(--k)); border-radius: 50%; background: rgb(var(--text-rgb) / .75); }
 
 .btn { position: absolute; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: var(--text);
-  background: color-mix(in srgb, var(--panel) 78%, transparent); border: 2px solid rgb(var(--text-rgb) / .6); }
+  background: rgb(var(--panel-rgb) / .78); border: 2px solid rgb(var(--text-rgb) / .6); }
 .btn .kind { font-size: calc(10px * var(--k)); color: var(--soft); line-height: 1.3; }
 .btn .move { font-size: calc(13px * var(--k)); font-weight: 700; line-height: 1.2; white-space: nowrap; }
 .btn .move.long { font-size: calc(11.5px * var(--k)); }

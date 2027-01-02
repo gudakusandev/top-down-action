@@ -17,7 +17,7 @@ describe('離れて溜めるだけ', () => {
     ['test_huge', 'test_huge', 'standard', 64], ['test_huge', 'test_huge', 'strong', 50],
     ['test_small', 'test_small', 'standard', 62], ['test_small', 'test_small', 'strong', 36],
   ]
-  it.each(rows)('%s → %s(%s)に %i%% を超えて勝てない', (a, b, ai, max) => {
+  it.each(rows)('%s → %s(%s)に %i パーセントを超えて勝てない', (a, b, ai, max) => {
     const n = 120
     let w = 0
     for (let s = 0; s < n; s++) if (runDuel(ai === 'standard' ? even : d, { form: a, ai: 'camper' }, { form: b, ai }, s).winner === 0) w++
