@@ -198,10 +198,12 @@ export class Ai implements Brain {
       return
     }
     this.evade = null
-    const d = Math.hypot(me.x, me.z)
+    const x = me.x - b.site.x
+    const z = me.z - b.site.z
+    const d = Math.hypot(x, z)
     if (d < HOME) return
-    out.mx = (-me.x / d) * 0.7
-    out.mz = (-me.z / d) * 0.7
+    out.mx = (-x / d) * 0.7
+    out.mz = (-z / d) * 0.7
   }
 
   /** ずっと近い敵が別に居れば、狙いを移す */
@@ -377,7 +379,6 @@ export class Ai implements Brain {
     let best = { x: 0, z: 0, need: 999 }
     let time = 999
     let flow = 0
-    const lim = b.data.rules.arenaRadius - r
     // 画面の向きではなく、相手の居る方角を基準に見る。後ずさりは遅いので、その分は遠いとみなす。同じ早さなら、いま動いている向き、次に横の向き
     const foe = b.target(me)
     const base = (foe ? Math.atan2(foe.z - me.z, foe.x - me.x) : me.facing) + (this.strafeDir * Math.PI) / 2
@@ -390,9 +391,7 @@ export class Ai implements Brain {
       const slow = jump === 0 && foe ? 1 - (1 - b.data.rules.backpedal) * Math.max(0, -Math.cos(a - Math.atan2(foe.z - me.z, foe.x - me.x))) : 1
       for (let s = 0; s <= REACH_OUT; s += 6) {
         // 端に当たったら、端に沿って滑る
-        const over = Math.max(1, Math.hypot(me.x + x * s, me.z + z * s) / lim)
-        const px = (me.x + x * s) / over
-        const pz = (me.z + z * s) / over
+        const { x: px, z: pz } = b.inside(me.x + x * s, me.z + z * s, r)
         if (jump === 0 && walls.length && shut(px, pz)) break
         if (dist(px, pz) > r + 2) {
           const on = x * me.vx + z * me.vz
@@ -475,9 +474,9 @@ export class Ai implements Brain {
     if (b.tick - this.nearAt > PURSUE) side = 0
     if (orbit && gap < 70) side = this.strafeDir * 1.5
     // 端に追い込まれたら、中央側へ回り込む
-    const edge = Math.hypot(me.x, me.z) / (b.data.rules.arenaRadius - b.form(me).radius)
+    const edge = b.edge(me.x, me.z, b.form(me).radius)
     if (edge > 0.85 && toward < 0) {
-      const c = -me.x * -nz + -me.z * nx
+      const c = (b.site.x - me.x) * -nz + (b.site.z - me.z) * nx
       this.strafeDir = c >= 0 ? 1 : -1
       side = this.strafeDir
     }
@@ -548,13 +547,12 @@ export class Ai implements Brain {
     this.nextEscape = b.tick + 20
     if (me.energy < spec.cost * 2 || this.rng() >= this.profile.dashOut) return
     const away = Math.atan2(me.z - foe.z, me.x - foe.x)
-    const far = b.data.rules.arenaRadius - form.radius
     for (const turn of [0.5, -0.5, 1.2, -1.2, 1.8, -1.8]) {
       const a = away + turn * this.strafeDir
       const x = Math.cos(a)
       const z = Math.sin(a)
       const d = spec.distance
-      if (Math.hypot(me.x + x * d, me.z + z * d) > far) continue
+      if (b.edge(me.x + x * d, me.z + z * d, form.radius) > 1) continue
       out.dodge = true
       out.mx = x
       out.mz = z

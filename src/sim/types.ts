@@ -51,6 +51,8 @@ export interface Move {
   moveScale: number
   /** 固有の大技。サブの特性は効かない。押す距離は、体の大きさによらない */
   unique?: boolean
+  /** どの型も、初めからは持っていない。珍しい組み合わせの野生だけが持つ */
+  rare?: boolean
   path?: Path
   /** 体ごと移る技(behind)が届く距離 */
   range?: number
@@ -385,6 +387,8 @@ export interface Thing {
   prey: number[]
   /** 相手の側が空の時に場にあった。残る時間が短くなっている */
   fading: boolean
+  /** もとからある地形は、大きさが1つずつ違うので、自分の性質を持つ */
+  spec?: ThingSpec
 }
 
 /** 技を出す位置と向き。aimX/aimZ は狙う位置(at: target の形で使う) */

@@ -171,6 +171,8 @@
     "stun": 24, "knock": 26, "hitstop": 7, "moveScale": 0.3,
     "leave": "decoy"
   },
+  "skip": { "name": "水切り", "kind": "normal", "rare": true, "cost": 20, "power": 7, "windup": 16, "active": 14, "recovery": 22, "aimLock": 5, "grow": "out", "shape": { "type": "line", "inner": 0, "outer": 170, "halfWidth": 6 }, "stun": 10, "knock": 6, "hitstop": 3, "moveScale": 0.25 },
+  "shade": { "name": "影踏み", "kind": "normal", "rare": true, "cost": 12, "power": 6, "windup": 7, "active": 3, "recovery": 20, "aimLock": 2, "away": { "wait": 2, "dist": 56, "ticks": 10 }, "shape": { "type": "arc", "inner": 0, "outer": 46, "halfAngle": 50 }, "stun": 12, "knock": 4, "hitstop": 4, "moveScale": 0.35 },
   "shove": {
     "name": "払いのけ", "kind": "normal", "cost": 9, "power": 7,
     "windup": 8, "active": 3, "recovery": 16, "aimLock": 2,

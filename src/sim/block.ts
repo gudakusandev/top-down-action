@@ -12,14 +12,13 @@ const WALL = 24
 /** 歩いて出られる方向が、全周のうち何割あるか。wall: 戦場の端もふさいでいるものに数える */
 export function openShare(b: Battle, me: Unit, wall: boolean): number {
   const r = b.form(me).radius
-  const lim = b.data.rules.arenaRadius - r
   const foes = b.enemies(me)
   let open = 0
   for (let i = 0; i < DIRS; i++) {
     const a = (i / DIRS) * TAU
     const dx = Math.cos(a)
     const dz = Math.sin(a)
-    if (wall && Math.hypot(me.x + dx * WALL, me.z + dz * WALL) > lim) continue
+    if (wall && b.edge(me.x + dx * WALL, me.z + dz * WALL, r) > 1) continue
     const shut = foes.some((o) => {
       // 自分より小さい相手は、押しのけて歩ける
       if (b.form(o).radius < r) return false

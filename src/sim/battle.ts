@@ -29,6 +29,15 @@ export interface Strike { shape: Shape; pose: Pose }
 
 export interface Entry { team: number; formId: string; x: number; z: number }
 
+/**
+ * 戦う場所。x, z は戦場の中心。land は、もとからある地形(どちらの側の物でもない)。
+ * walk があれば、戦わずに歩きまわる場所。この四角の中を動き、誰も誰かを狙わず、技も体には当たらない
+ */
+export interface Site { x: number; z: number; land?: Thing[]; walk?: { x0: number; z0: number; x1: number; z1: number } }
+
+/** もとからある地形の側。0 と 1 のどちらの敵でもあり、どちらからも壊せない */
+export const LAND = 2
+
 /** 出だしを速く、終わりを遅く進むとき、t ティック目に進む割合 */
 const ease = (t: number, ticks: number): number => (1 - (t - 1) / ticks) ** 2 - (1 - t / ticks) ** 2
 
@@ -90,10 +99,13 @@ export class Battle {
   /** 全員が動き終わってから置く物 */
   private drops: (() => void)[] = []
   private settled = false
+  readonly site: Site
 
   /** reserves: 場の個体が全員倒れたら、先頭から1体ずつ出る */
-  constructor(data: GameData, entries: Entry[], reserves: string[][] = []) {
+  constructor(data: GameData, entries: Entry[], reserves: string[][] = [], site: Site = { x: 0, z: 0 }) {
     this.data = data
+    this.site = site
+    this.things = [...(site.land ?? [])]
     this.reserves = [0, 1].map((t) => [...(reserves[t] ?? [])])
     this.relief = [0, 0]
     this.full = Object.fromEntries(Object.entries(data.forms).map(([id, f]) => [id, f.stats.hp]))
@@ -120,7 +132,23 @@ export class Battle {
   private face(u: Unit): void {
     const t = this.nearestEnemy(u)
     if (t) u.targetId = t.id
-    u.facing = u.pfacing = t ? Math.atan2(t.z - u.z, t.x - u.x) : Math.atan2(-u.z, -u.x)
+    u.facing = u.pfacing = t ? Math.atan2(t.z - u.z, t.x - u.x) : Math.atan2(this.site.z - u.z, this.site.x - u.x)
+  }
+
+  /** 戦わずに歩きまわっている間か */
+  get calm(): boolean { return this.site.walk !== undefined }
+
+  /** 半径 r の体が居られる所。端の外なら、中へ戻した所 */
+  inside(x: number, z: number, r: number): { x: number; z: number } {
+    const { x: cx, z: cz, walk } = this.site
+    if (walk) return { x: clamp(x, walk.x0 + r, walk.x1 - r), z: clamp(z, walk.z0 + r, walk.z1 - r) }
+    const k = Math.min(1, (this.data.rules.arenaRadius - r) / (Math.hypot(x - cx, z - cz) || 1))
+    return { x: cx + (x - cx) * k, z: cz + (z - cz) * k }
+  }
+
+  /** 戦場の端までの近さ。真ん中で0、半径 r の体が端に触れると1 */
+  edge(x: number, z: number, r: number): number {
+    return this.calm ? 0 : Math.hypot(x - this.site.x, z - this.site.z) / (this.data.rules.arenaRadius - r)
   }
 
   form(u: Unit): Form { return this.data.forms[u.formId] }
@@ -128,12 +156,12 @@ export class Battle {
   dodgeOf(u: Unit): DodgeSpec { return this.data.species[this.form(u).main].dodge }
   /** その技に効く、サブの特性 */
   traitOf(u: Unit, m: Move): Trait { return m.unique ? NO_TRAIT : this.data.species[this.form(u).sub].trait }
-  spec(w: Thing): ThingSpec { return this.data.things[w.kind] }
+  spec(w: Thing): ThingSpec { return w.spec ?? this.data.things[w.kind] }
   target(u: Unit): Unit | null {
     const t = this.units[u.targetId]
     return t && t.hp > 0 ? t : null
   }
-  enemies(u: Unit): Unit[] { return this.units.filter((o) => o.team !== u.team && o.hp > 0) }
+  enemies(u: Unit): Unit[] { return this.calm ? [] : this.units.filter((o) => o.team !== u.team && o.hp > 0) }
   /** 体の縁から縁までの距離。重なっていれば0 */
   gap(a: Unit, b: Unit): number {
     const p = this.at(a)
@@ -190,17 +218,16 @@ export class Battle {
 
   /** 踏み込んだ先。戦場の外なら、中へ戻した所 */
   private dashEnd(u: Unit, dash: number): { x: number; z: number } {
-    const x = u.x + Math.cos(u.facing) * dash
-    const z = u.z + Math.sin(u.facing) * dash
-    const k = Math.min(1, (this.data.rules.arenaRadius - this.form(u).radius) / (Math.hypot(x, z) || 1))
-    return { x: x * k, z: z * k }
+    return this.inside(u.x + Math.cos(u.facing) * dash, u.z + Math.sin(u.facing) * dash, this.form(u).radius)
   }
 
   /** 前へ転がれる長さ。戦場の端で止まる */
   private span(u: Unit, max: number): number {
     const lim = this.data.rules.arenaRadius - this.form(u).radius
-    const along = u.x * Math.cos(u.facing) + u.z * Math.sin(u.facing)
-    return clamp(Math.sqrt(Math.max(0, along * along + lim * lim - u.x * u.x - u.z * u.z)) - along, 0, max)
+    const x = u.x - this.site.x
+    const z = u.z - this.site.z
+    const along = x * Math.cos(u.facing) + z * Math.sin(u.facing)
+    return clamp(Math.sqrt(Math.max(0, along * along + lim * lim - x * x - z * z)) - along, 0, max)
   }
 
   /** 向く先、狙う先。おとりに引きつけられている間は、おとりの方になる */
@@ -231,18 +258,16 @@ export class Battle {
     let z = u.z + Math.sin(a) * d
     if (m.path === 'leap') {
       // 体が落ちる技は、体が収まる所にしか落ちない
-      const lim = this.data.rules.arenaRadius - r
-      const from = Math.hypot(x, z)
-      if (from > lim) { x *= lim / from; z *= lim / from }
+      ;({ x, z } = this.inside(x, z, r))
     }
     return { x, z, dash }
   }
 
   /** その向きへ、通れない物に当たらずに進める長さ */
-  private clearWay(u: Unit, max: number): number {
+  private clearWay(u: Unit, max: number, way = u.facing): number {
     let best = max
-    const c = Math.cos(u.facing)
-    const s = Math.sin(u.facing)
+    const c = Math.cos(way)
+    const s = Math.sin(way)
     for (const w of this.things) {
       if (!this.bars(w, u)) continue
       // 触れていても、離れていく向きなら止めない
@@ -284,14 +309,17 @@ export class Battle {
     for (const u of this.units) this.advance(u, inputs[u.id] ?? NO_INPUT)
     this.early = false
     for (const put of this.drops.splice(0)) put()
-    this.stepBlows()
-    this.stepThings()
-    this.resolveHits()
+    if (!this.calm) {
+      this.stepBlows()
+      this.stepThings()
+      this.resolveHits()
+    }
     this.separate()
     this.blockBodies()
     for (const u of this.units) this.keepInArena(u)
     this.updateRanges(false)
     this.regen()
+    if (this.calm) return
     this.relieve()
     this.checkEnd()
   }
@@ -321,6 +349,10 @@ export class Battle {
   }
 
   private readButtons(u: Unit, input: Input): void {
+    if (this.calm) {
+      if (input.dodge && u.energy >= this.dodgeOf(u).cost) u.buffer = { button: 'dodge', age: 0 }
+      return
+    }
     if (input.lock) this.switchLock(u)
     // 技は、押した瞬間の距離帯(=画面に出ている技)で確定する
     if (input.normal) u.buffer = { button: 'move', moveId: this.currentMoves(u).normal, age: 0 }
@@ -390,17 +422,17 @@ export class Battle {
     const { startGap, arenaRadius } = this.data.rules
     const foes = this.units.filter((u) => u.team !== team && u.hp > 0)
     const side = team === 0 ? -1 : 1
-    const home = { x: side * (startGap / 2 + form.radius), z: 0 }
+    const home = { x: this.site.x + side * (startGap / 2 + form.radius), z: this.site.z }
     const fell = foes.length ? this.lead(team) : home
     const lim = arenaRadius - form.radius
-    let best = { x: 0, z: 0 }
+    let best = { x: this.site.x, z: this.site.z }
     let top = -Infinity
     // 相手が居ないときは、始めの場所がふさがっていなければそこ、ふさがっていればその近く
     for (let r = foes.length ? 0 : -1; r <= RINGS; r++) {
       for (let i = 0; i < SPOKES; i++) {
         const a = (i / SPOKES) * TAU
-        const x = r < 0 ? home.x : (Math.cos(a) * lim * r) / RINGS
-        const z = r < 0 ? home.z : (Math.sin(a) * lim * r) / RINGS
+        const x = r < 0 ? home.x : this.site.x + (Math.cos(a) * lim * r) / RINGS
+        const z = r < 0 ? home.z : this.site.z + (Math.sin(a) * lim * r) / RINGS
         const near = foes.length ? Math.min(...foes.map((o) => Math.hypot(o.x - x, o.z - z) - this.form(o).radius - form.radius)) : startGap
         if (this.things.some((w) => this.toThing(w, x, z) < form.radius + (this.spec(w).solid ? CLEAR : w.team !== team && this.spec(w).slow ? WARD - this.spec(w).radius : -Infinity))) continue
         const score = -Math.abs(near - startGap) - 0.05 * Math.hypot(fell.x - x, fell.z - z)
@@ -462,7 +494,8 @@ export class Battle {
         moveScale = 0
         a.t++
         if (a.t <= d.ticks && d.distance > 0) {
-          const s = ease(a.t, d.ticks) * d.distance
+          // 歩きまわる間は、回避でも物をすり抜けない。岩や水を、どの種でも越えられてしまうため
+          const s = this.calm ? this.clearWay(u, ease(a.t, d.ticks) * d.distance, Math.atan2(a.dz, a.dx)) : ease(a.t, d.ticks) * d.distance
           u.x += a.dx * s
           u.z += a.dz * s
         }
@@ -544,7 +577,6 @@ export class Battle {
   private slipBehind(u: Unit, m: Move): void {
     const t = this.target(u)
     const r = this.form(u).radius
-    const lim = this.data.rules.arenaRadius - r
     if (!t || this.gap(u, t) > (m.range ?? 0)) {
       u.x += Math.cos(u.facing) * (m.range ?? 0)
       u.z += Math.sin(u.facing) * (m.range ?? 0)
@@ -557,7 +589,7 @@ export class Battle {
       const a = p.facing + Math.PI + (off / 180) * Math.PI
       const x = p.x + Math.cos(a) * d
       const z = p.z + Math.sin(a) * d
-      if (Math.hypot(x, z) > lim) continue
+      if (this.edge(x, z, r) > 1) continue
       u.x = x
       u.z = z
       u.facing = Math.atan2(p.z - z, p.x - x)
@@ -624,7 +656,7 @@ export class Battle {
     const p = this.data.things[kind]
     const id = this.nextThing++
     // 敵も味方も通さない物は、端との間に体が挟まる所には残らない
-    if (p.solid === 'all' && Math.hypot(x, z) > this.data.rules.arenaRadius - p.radius - ALLEY) {
+    if (p.solid === 'all' && this.edge(x, z, p.radius + ALLEY) > 1) {
       this.events.push({ type: 'break', id, kind, x, z })
       return
     }
@@ -657,7 +689,7 @@ export class Battle {
     for (const team of [0, 1]) {
       if (this.units.some((u) => u.team === team && u.hp > 0)) continue
       for (const w of this.things) {
-        if (w.team === team || w.fading) continue
+        if (w.team === team || w.team === LAND || w.fading) continue
         w.fading = true
         w.life = Math.min(w.life, w.t + this.data.rules.leftover)
       }
@@ -759,7 +791,7 @@ export class Battle {
       // 続けて跳んでも、見切りは合わせて1度だけ
       const before = u.action.type === 'dodge' ? u.action : null
       u.action = { type: 'dodge', t: 0, dx: way.x, dz: way.z, x0: u.x, z0: u.z, just: before?.just ?? false, n: (before?.n ?? 0) + 1 }
-      if (d.leave) this.leave(u, d.leave, u.x, u.z, u.facing, 1)
+      if (d.leave && !this.calm) this.leave(u, d.leave, u.x, u.z, u.facing, 1)
       this.events.push({ type: 'dodge', unit: u.id })
       return
     }
@@ -830,7 +862,7 @@ export class Battle {
   /** ほかの体も、通れない物も、すり抜ける間か */
   private passes(u: Unit): boolean {
     const a = u.action
-    if (a.type === 'dodge') return this.dodgeOf(u).distance > 0
+    if (a.type === 'dodge') return this.dodgeOf(u).distance > 0 && !this.calm
     if (a.type !== 'move') return false
     const m = this.move(a.moveId)
     if (m.slip) return this.away(u)
@@ -1122,7 +1154,7 @@ export class Battle {
         // この壁を生やした技でひるんでいる間だけは、近い方ではなく、置いた側から見て向こうへ出す。向こうに体が収まらないときは、近い方へ
         if (h > 0 && a.type === 'stun' && w.serial > 0 && u.reeled === w.serial && Math.abs((u.x - w.x) * c + (u.z - w.z) * s) < h) {
           const out = this.form(u).radius + this.spec(w).radius - (u.x - w.x) * s + (u.z - w.z) * c
-          if (Math.hypot(u.x + s * out, u.z - c * out) <= this.data.rules.arenaRadius - this.form(u).radius) { dx = s; dz = -c; over = out }
+          if (this.edge(u.x + s * out, u.z - c * out, this.form(u).radius) <= 1) { dx = s; dz = -c; over = out }
         }
         const k = Math.min(over, this.data.rules.pushMax)
         u.x += dx * k
@@ -1132,9 +1164,8 @@ export class Battle {
   }
 
   private keepInArena(u: Unit): void {
-    const lim = this.data.rules.arenaRadius - this.form(u).radius
-    const d = Math.hypot(u.x, u.z)
-    if (d > lim) { u.x *= lim / d; u.z *= lim / d }
+    const r = this.form(u).radius
+    if (this.edge(u.x, u.z, r) > 1 || this.calm) { const p = this.inside(u.x, u.z, r); u.x = p.x; u.z = p.z }
   }
 
   private updateRanges(first: boolean): void {
@@ -1158,7 +1189,7 @@ export class Battle {
 
   private regen(): void {
     for (const u of this.units) {
-      if (u.hp <= 0 || !u.engaged) continue
+      if (u.hp <= 0 || !(u.engaged || this.calm)) continue
       u.energy = Math.min(this.data.rules.energy.max, u.energy + this.form(u).stats.regen * DT)
     }
   }

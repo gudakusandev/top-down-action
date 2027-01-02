@@ -1,0 +1,12 @@
+{
+  "cost": { "small": [2, 1], "medium": [4, 2], "huge": [6, 3] },
+  "spoils": [2, 1],
+  "pickup": 1,
+  "swaps": 2,
+  "shift": { "step": 5, "max": 20 },
+  "limit": 60,
+  "keep": 24,
+  "nameLength": 6,
+  "worn": [3, 10, 25],
+  "back": { "wild": 100, "pickup": 180 }
+}
