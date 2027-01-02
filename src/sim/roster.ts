@@ -1,7 +1,7 @@
 import growthJson from '../../data/growth.json' with { type: 'json' }
 import type { Band, Form, GameData, Kind } from './types.ts'
 import { BANDS } from './types.ts'
-import { fairHold, gapRange } from './data.ts'
+import { chainOf, fairHold, gapRange } from './data.ts'
 
 /** 配分を動かせる能力値。向きを変える速さは、体の大きさの決まりなので動かさない */
 export type Stat = 'hp' | 'speed' | 'power' | 'regen'
@@ -73,6 +73,8 @@ export function derive(data: GameData, base: Form, swaps: Swap[], shift: Record<
   for (const s of swaps) f.moves[s.band][s.kind] = s.move
   // 付けた通常技が短ければ、その距離の境目を、技の届く所まで縮める。届かない距離に居続けないように
   for (const s of swaps) if (s.kind === 'normal') f.bands[s.band] = Math.min(base.bands[s.band], Math.floor(gapRange(data.moves[s.move], f.radius).max - data.rules.bandMargin))
+  // 型の威力の高さは、もともとの技に合わせた値。付け替えた技には、その分を乗せない。配分で足した分は乗る
+  for (const s of swaps) for (const id of chainOf(data, s.move)) (f.lent ??= {})[id] = Math.min(1, 1 / base.stats.power)
   for (const k of STATS) f.stats[k] = base.stats[k] * (1 + shift[k] / 100)
   return f
 }

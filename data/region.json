@@ -143,14 +143,14 @@
     {"id": "thicket", "x": 300, "z": 860, "level": "easy", "team": [{"form": "shigeri"}]},
     {"id": "pots", "x": 290, "z": 240, "level": "easy", "team": [{"form": "itomaki"}, {"form": "hanekake"}]},
     {"id": "horn", "x": 680, "z": 850, "level": "easy", "team": [{"form": "kachiage"}]},
-    {"id": "stray", "x": 660, "z": 240, "level": "standard", "team": [{"form": "hagureboshi"}]},
-    {"id": "full", "x": 980, "z": 250, "level": "standard", "team": [{"form": "mochizuki"}]},
-    {"id": "roller", "x": 1300, "z": 270, "level": "standard", "team": [{"form": "korogan"}]},
+    {"id": "stray", "x": 660, "z": 240, "level": "easy", "team": [{"form": "hagureboshi"}]},
+    {"id": "full", "x": 980, "z": 250, "level": "easy", "team": [{"form": "mochizuki"}]},
+    {"id": "roller", "x": 1300, "z": 270, "level": "easy", "team": [{"form": "korogan"}]},
     {"id": "trio", "x": 1330, "z": 610, "level": "standard", "team": [{"form": "hanekake"}, {"form": "otoribi"}, {"form": "kachiage"}]},
     {"id": "thorn", "x": 1440, "z": 860, "level": "standard", "team": [{"form": "togegaki"}]},
     {"id": "island", "x": 1060, "z": 840, "level": "strong", "team": [{"form": "tsukinowa", "swaps": [{"band": "far", "kind": "normal", "move": "skip"}]}], "rare": true},
     {"id": "under", "x": 1760, "z": 232, "level": "strong", "team": [{"form": "otoribi", "swaps": [{"band": "near", "kind": "normal", "move": "shade"}]}], "rare": true},
-    {"id": "boulder", "x": 1780, "z": 560, "level": "strong", "team": [{"form": "iwakura"}]},
-    {"id": "pack", "x": 1776, "z": 850, "level": "strong", "team": [{"form": "mochizuki"}, {"form": "kachiage"}, {"form": "kachiage"}]}
+    {"id": "boulder", "x": 1780, "z": 560, "level": "standard", "team": [{"form": "iwakura"}]},
+    {"id": "pack", "x": 1776, "z": 850, "level": "easy", "team": [{"form": "mochizuki"}, {"form": "kachiage"}, {"form": "hanekake"}]}
   ]
 }

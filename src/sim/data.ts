@@ -82,6 +82,16 @@ export function fullPower(data: GameData, m: Move): number {
   return m.power * (m.times ?? 1) + (m.next ? data.moves[m.next].power : 0) + (gun ? data.moves[gun.move].power * gun.times : 0)
 }
 
+/** その技から続く技と、置いた物が撃つ技も合わせた名前 */
+export function chainOf(data: GameData, id: string): string[] {
+  const m = data.moves[id]
+  const gun = m.leave ? data.things[m.leave].shoots : undefined
+  return [id, ...(m.next ? [m.next] : []), ...(gun ? [gun.move] : [])]
+}
+
+/** その型が、その技を出すときの威力の倍率 */
+export const might = (form: Form, move: string): number => form.stats.power * (form.lent?.[move] ?? 1)
+
 /** その型の技のうち、いちばん遠くまで届く距離 */
 export function longestReach(data: GameData, form: Form): number {
   let best = 0

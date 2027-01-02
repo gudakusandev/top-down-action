@@ -190,7 +190,7 @@ export function stoneFigure(draft: Draft): Figure {
   })
   const [trail, nod] = [new Trail(70, 6), follow(head, Math.sqrt(3))]
   return {
-    radius: 42, height: round ? 68 : 54,
+    radius: 42, height: round ? 68 : 54, hide: [hill],
     pose(q) {
       const { style, back, out, level } = q
       trim?.pose(q)

@@ -9,8 +9,8 @@ const lean = new THREE.Vector3()
 /** 虫。小型。頭と暗い胴の2つの丸に、横へ開いた明るい羽。羽を立てると獣の耳に見える。尾はサブの色 */
 export function bugFigure({ k, kind, main, sub, shine }: Draft): Figure {
   const dark = k.skin(deep(main))
-  k.add(place(ball(1, 14, 10), [3, 9.5, 0], [0, 0, 0], [6.4, 6, 6.6]), k.main, [0, 0, 0])
-  k.add(place(ball(1, 12, 8), [-5, 6.5, 0], [0, 0, 0], [6.5, 4.2, 4.6]), dark, [0, 0, 0])
+  const chest = k.add(place(ball(1, 14, 10), [3, 9.5, 0], [0, 0, 0], [6.4, 6, 6.6]), k.main, [0, 0, 0])
+  const belly = k.add(place(ball(1, 12, 8), [-5, 6.5, 0], [0, 0, 0], [6.5, 4.2, 4.6]), dark, [0, 0, 0])
   const look = eyes(k, shine, { at: [3, 9.5, 0], r: [6.4, 6, 6.6], side: 0.56, size: 2.1 })
   const pair = (long: number, wide: number, mat: THREE.Material, [x, y, z]: V3): THREE.Group[] => [-1, 1].map((d) => {
     const j = k.joint([x, y, z * d])
@@ -44,7 +44,7 @@ export function bugFigure({ k, kind, main, sub, shine }: Draft): Figure {
   const trail = new Trail(200, 12)
   let act!: Pose
   return {
-    radius: 7, height: 16,
+    radius: 7, height: 16, hide: [chest, belly],
     pose(q) {
       act = q
       const { style, back, out, time } = q

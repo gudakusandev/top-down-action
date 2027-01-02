@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkData, gapRange, loadData } from '../src/sim/data.ts'
+import { chainOf, checkData, gapRange, loadData, might } from '../src/sim/data.ts'
 import { Keeper, STATS, derive, fairShift, freshRoster, knownKey, lesson, loadGrowth, mendRoster, noShift, price, spareBand, wrongSwaps } from '../src/sim/roster.ts'
 import { BANDS } from '../src/sim/types.ts'
 
@@ -110,6 +110,15 @@ describe('覚えた技', () => {
     }
     expect(Object.keys(forms).length).toBeGreaterThan(100)
     expect(checkData({ ...d, forms })).toEqual([])
+  })
+  it('付け替えた技には、型の威力の高さが乗らない。もともとの技と、配分で足した分には乗る', () => {
+    for (const f of Object.values(d.forms)) for (const l of learnable) {
+      if (wrongSwaps(d, g, f, [l])) continue
+      const x = derive(d, f, [l], { ...noShift(), power: 20, speed: -20 })
+      for (const id of chainOf(d, l.move)) expect(might(x, id)).toBeCloseTo(Math.min(1, f.stats.power) * 1.2)
+      const own = BANDS.flatMap((b) => Object.values(f.moves[b])).filter((m) => m && m !== f.moves[l.band][l.kind]) as string[]
+      for (const id of own) expect(might(x, id)).toBeCloseTo(f.stats.power * 1.2)
+    }
   })
   it('付けた技を外すと、元の型に戻る', () => {
     const k = rich('mochizuki')

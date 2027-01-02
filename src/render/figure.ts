@@ -31,7 +31,14 @@ export interface Pose {
  * 体の形。床は y=0、手前の向きは +x。radius は、この寸法で作ったときの体の半径(データの半径に合わせて Body が拡大する)。
  * pose: 技で動く部品を置く / sway: 羽や葉のように、動きに遅れて付いてくる飾りをゆらす。どちらも毎回、pose、sway の順に呼ぶ
  */
-export interface Figure { radius: number; height: number; pose(q: Pose): void; sway?(s: Sway): void }
+export interface Figure {
+  radius: number
+  height: number
+  /** 苔の付く面。無ければ、種の色をした面のすべて */
+  hide?: THREE.Mesh[]
+  pose(q: Pose): void
+  sway?(s: Sway): void
+}
 
 type V3 = [number, number, number]
 export interface AddOptions { scale?: V3; rot?: V3; parent?: THREE.Object3D; /** 輪郭線を付けるか */ line?: boolean; /** 影を落とすか */ cast?: boolean }

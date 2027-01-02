@@ -2,7 +2,7 @@ import type { Band, AiProfile, Form, GameData, Input, Move, Pose, Shape, Unit } 
 import type { Battle } from './battle.ts'
 import { type Seen, Sight } from './sight.ts'
 import type { Brain, Order } from './squad.ts'
-import { fullPower, gapRange, lateTicks, longestReach, nextBand, plainBand } from './data.ts'
+import { fullPower, gapRange, lateTicks, longestReach, might, nextBand, plainBand } from './data.ts'
 import { angleDiff, clamp, makeRng } from './math.ts'
 import { BANDS } from './types.ts'
 import { atTarget, contact, distToWhole, farther } from './shapes.ts'
@@ -55,7 +55,7 @@ const CROWDED = 4
 const SKIRT = 16
 
 /** 当たりそうな所。left: あと何ティックで当たり始めるか */
-interface Zone { m: Move; shape: Shape; pose: Pose; left: number; active: number; friend: boolean; key: string; owner: Unit }
+interface Zone { id: string; m: Move; shape: Shape; pose: Pose; left: number; active: number; friend: boolean; key: string; owner: Unit }
 
 export class Ai implements Brain {
   readonly profile: AiProfile
@@ -215,8 +215,8 @@ export class Ai implements Brain {
   }
 
   /** 満タンでも1発でほとんど持っていかれる技か。大きさの違う相手との戦いで効く */
-  private deadly(b: Battle, me: Unit, foe: Unit, m: Move): boolean {
-    return fullPower(b.data, m) * b.form(foe).stats.power >= me.maxHp * 0.75
+  private deadly(b: Battle, me: Unit, foe: Unit, id: string): boolean {
+    return fullPower(b.data, b.move(id)) * might(b.form(foe), id) >= me.maxHp * 0.75
   }
 
   /** 1つの危険につき1回だけ、避けるかどうかを決める */
@@ -258,10 +258,10 @@ export class Ai implements Brain {
         pose = { ...pose, x: pose.x + dx, z: pose.z + dz, aimX: pose.aimX + dx, aimZ: pose.aimZ + dz }
       }
       const key = `m${old.serial}`
-      out.push({ m, shape: old.shape, pose, left: left + (m.delay ?? 0), active: m.active, friend, key, owner: o })
+      out.push({ id: old.moveId, m, shape: old.shape, pose, left: left + (m.delay ?? 0), active: m.active, friend, key, owner: o })
       // 続きが出る型は、続きの分も初めから見込む。出た後は、下で見る
       const echo = left > 0 ? b.traitOf(o, m).echo : undefined
-      if (echo) out.push({ m, ...farther(old.shape, pose, echo.step), left: left + echo.delay, active: m.active, friend, key, owner: o })
+      if (echo) out.push({ id: old.moveId, m, ...farther(old.shape, pose, echo.step), left: left + echo.delay, active: m.active, friend, key, owner: o })
     }
     for (const w of b.blows) {
       const m = b.move(w.moveId)
@@ -270,7 +270,7 @@ export class Ai implements Brain {
       // 体の技と同じで、出てから反応の遅れの分だけたつまでは気づかない
       if (m.windup + w.t < late) continue
       const left = w.wait - w.t
-      if (left > -w.active) out.push({ m, shape: w.shape, pose: w.pose, left, active: w.active, friend, key: `m${w.serial}`, owner: b.units[w.ownerId] })
+      if (left > -w.active) out.push({ id: w.moveId, m, shape: w.shape, pose: w.pose, left, active: w.active, friend, key: `m${w.serial}`, owner: b.units[w.ownerId] })
     }
     return out
   }
@@ -308,7 +308,7 @@ export class Ai implements Brain {
       if (v.shape.type === 'ring' && v.left < 0 && contact(m, v.shape, v.active, v.pose, me.x, me.z, r) < -v.left - 4) continue
       const d = distToWhole(v.shape, v.pose, me.x, me.z)
       if (d >= r + 4) continue
-      const extra = m.kind === 'big' ? this.profile.wary + this.profile.habit * (this.bigs.filter((w) => w.id === o.id).length - 1) + (this.deadly(b, me, o, m) ? DEADLY : 0) + (b.move(b.currentMoves(me).normal).windup > SLOW ? HELPLESS : 0) : 0
+      const extra = m.kind === 'big' ? this.profile.wary + this.profile.habit * (this.bigs.filter((w) => w.id === o.id).length - 1) + (this.deadly(b, me, o, v.id) ? DEADLY : 0) + (b.move(b.currentMoves(me).normal).windup > SLOW ? HELPLESS : 0) : 0
       if (!(v.friend ? this.judge(`a${v.key}`, 0, this.profile.mind) : this.judge(v.key, extra))) continue
       const hit = contact(m, v.shape, v.active, v.pose, me.x, me.z, r)
       let left = v.left + (hit === Infinity ? 0 : hit)
@@ -409,7 +409,7 @@ export class Ai implements Brain {
     const rate = (id: string, weight: number): { m: Move; min: number; max: number; v: number } => {
       const m = data.moves[id]
       const cycle = (m.windup + (m.delay === undefined ? m.active : 1) + m.recovery) / 60
-      return { m, ...gapRange(m, form.radius, this.size), v: (weight * fullPower(data, m) * form.stats.power) / cycle }
+      return { m, ...gapRange(m, form.radius, this.size), v: (weight * fullPower(data, m) * might(form, id)) / cycle }
     }
     const slots = BANDS.map((b) => {
       const { normal, big } = form.moves[b]

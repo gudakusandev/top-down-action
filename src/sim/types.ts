@@ -153,6 +153,8 @@ export interface Form {
   /** メインとサブの種。体、回避、特性、色を決める */
   main: string
   sub: string
+  /** 付け替えた技ごとの、威力の割合。書いていない技は1 */
+  lent?: Record<string, number>
 }
 
 /** 見切り:当たる寸前の回避で、使った気力のうち refund の割合が戻る。ticks は、回避を始めてから何ティック以内に当たるはずだったか */

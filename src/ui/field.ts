@@ -70,7 +70,7 @@ export function restSheet(fight: boolean, on: boolean, fps: number): string {
 export function homeSheet(saved: boolean, on: boolean, sure: boolean): string {
   const t = text.home
   const title = `<h1>${text.title}</h1><p class="sub">${t.lead}</p>`
-  if (sure) return `${title}<p>${t.sure}</p><div class="acts"><button data-do="fresh">${t.yes}</button><button data-do="no" class="main">${t.no}</button></div>`
+  if (sure) return `${title}<p>${t.sure.replace('。', '。<br>')}</p><div class="acts"><button data-do="fresh">${t.yes}</button><button data-do="no" class="main">${t.no}</button></div>`
   return `${title}<div class="start">${saved ? `<button data-do="resume" class="main">${t.resume}</button>` : `<button data-do="fresh" class="main">${t.first}</button>`}
     <div class="acts">${saved ? `<button data-do="sure">${t.fresh}</button>` : ''}<button data-do="duel">${t.duel}</button>${sound(on)}</div></div><p class="ver">${text.subtitle}</p>`
 }

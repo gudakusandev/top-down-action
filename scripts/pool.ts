@@ -90,26 +90,35 @@ function work(data: GameData, j: Job): Tally {
   return t
 }
 
-if (!isMainThread) {
-  const data = patchedData(workerData as string)
-  parentPort!.on('message', ({ i, job }: { i: number; job: Job }) => parentPort!.postMessage({ i, t: work(data, job) }))
+// 別のスクリプトの働き手から読み込まれたときは、何もしない
+if (!isMainThread && workerData?.file === import.meta.filename) {
+  const data = patchedData(workerData.patch as string)
+  serve((job: Job) => work(data, job))
 }
 
-/** 全部の対戦を済ませて、頼んだ順に返す */
-export async function battles(jobs: Job[]): Promise<Tally[]> {
-  const out: Tally[] = []
+/** 働き手の側。頼まれた仕事を1つずつ片づけて返す */
+export function serve<J, T>(run: (job: J) => T): void {
+  parentPort!.on('message', ({ i, job }: { i: number; job: J }) => parentPort!.postMessage({ i, t: run(job) }))
+}
+
+/** file を働き手として立ち上げ、仕事を手の空いた順に配る。頼んだ順に返す */
+export async function spread<J, T>(file: string, jobs: J[]): Promise<T[]> {
+  const out: T[] = []
   let next = 0
   const lane = (): Promise<void> => new Promise((done, fail) => {
-    const w = new Worker(import.meta.filename, { workerData: PATCH })
+    const w = new Worker(file, { argv: process.argv.slice(2), workerData: { file, patch: PATCH } })
     const give = (): void => {
       if (next >= jobs.length) { void w.terminate(); done(); return }
       const i = next++
       w.postMessage({ i, job: jobs[i] })
     }
-    w.on('message', ({ i, t }: { i: number; t: Tally }) => { out[i] = t; give() })
+    w.on('message', ({ i, t }: { i: number; t: T }) => { out[i] = t; give() })
     w.on('error', fail)
     give()
   })
   await Promise.all(Array.from({ length: Math.min(jobs.length, availableParallelism()) }, lane))
   return out
 }
+
+/** 全部の対戦を済ませて、頼んだ順に返す */
+export const battles = (jobs: Job[]): Promise<Tally[]> => spread<Job, Tally>(import.meta.filename, jobs)

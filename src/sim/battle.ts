@@ -1,6 +1,6 @@
 import type { Action, Blow, DodgeSpec, Form, GameData, HitRecord, Input, Move, Pose, Shape, Shot, SimEvent, Thing, ThingSpec, Trait, Unit } from './types.ts'
 import { NO_INPUT } from './types.ts'
-import { gapRange, longestReach, nextBand, plainBand, trueReach } from './data.ts'
+import { gapRange, longestReach, might, nextBand, plainBand, trueReach } from './data.ts'
 import { TAU, angleDiff, clamp, lerp } from './math.ts'
 import { atTarget, distToShape, farther, live, segDist } from './shapes.ts'
 
@@ -1037,7 +1037,7 @@ export class Battle {
     // 何回も当たる技は、初めの1回を踏ん張れば、残りも踏ん張ったことになる
     const braced = this.braced(to) || (serial > 0 && to.soaked === serial)
     if (braced) to.soaked = serial
-    const damage = m.power * mult * this.form(from).stats.power * (braced ? this.dodgeOf(to).guard ?? 1 : 1)
+    const damage = m.power * mult * might(this.form(from), moveId) * (braced ? this.dodgeOf(to).guard ?? 1 : 1)
     to.hp = Math.max(0, to.hp - damage)
     // 大技は、向きと範囲が固まった後は止まらない。描いた危険色の場所に必ず出る
     const steady = braced || this.committed(to) || this.faint.has(serial)

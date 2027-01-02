@@ -137,7 +137,7 @@ export class Pad {
   }
 
   private key(e: KeyboardEvent, down: boolean): void {
-    if (!this.enabled || e.repeat || (e.target as HTMLElement).tagName === 'TEXTAREA') return
+    if (!this.enabled || e.repeat || ['TEXTAREA', 'INPUT'].includes((e.target as HTMLElement).tagName)) return
     const map: Record<string, ButtonName> = { KeyJ: 'normal', KeyK: 'big', KeyL: 'dodge', KeyI: 'lock' }
     const b = map[e.code]
     if (b) { if (down) this.press(b); this.buttons[b].classList.toggle('down', down); return }

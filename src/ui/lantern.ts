@@ -1,9 +1,9 @@
 import type { Field } from '../sim/field.ts'
 import type { Lantern } from '../sim/region.ts'
-import { type Stat, type Yomori, STATS, price, spareBand } from '../sim/roster.ts'
+import { type Stat, type Yomori, STATS, derive, price, spareBand } from '../sim/roster.ts'
 import type { Band, Kind } from '../sim/types.ts'
 import { BANDS } from '../sim/types.ts'
-import { gapRange } from '../sim/data.ts'
+import { gapRange, might } from '../sim/data.ts'
 import { embers, fill } from './field.ts'
 import { formMark } from './mark.ts'
 import { about, formTable, seg } from './parts.ts'
@@ -193,7 +193,9 @@ export class LanternSheet {
     const now = k.form(y).moves[band][kind]
     const line = (id: string | null, back: boolean): string => {
       const m = id ? moves[id] : null
-      const facts = m ? `${m.power ? `${t.power}${Math.round(m.power * (m.times ?? 1))} ` : ''}${t.reach}${Math.round(gapRange(m, base.radius).max)}${m.cost ? ` ${t.cost}${m.cost}` : ''}` : ''
+      // この体が出したときの威力。付け替えた技には、型の威力の高さが乗らない
+      const hits = m ? m.power * (m.times ?? 1) * might(derive(this.f.data, base, back ? [] : [{ band, kind, move: id! }], y.shift), id!) : 0
+      const facts = m ? `${m.power ? `${t.power}${Math.round(hits)} ` : ''}${t.reach}${Math.round(gapRange(m, base.radius).max)}${m.cost ? ` ${t.cost}${m.cost}` : ''}` : ''
       return `<button data-move="${back ? '' : id}" class="${now === id ? 'on' : ''}" aria-pressed="${now === id}"><b>${m ? m.name : text.menu.noBig}</b><small>${back ? `${t.origin} ` : ''}${facts}</small></button>`
     }
     const list = k.choices(y, band, kind)

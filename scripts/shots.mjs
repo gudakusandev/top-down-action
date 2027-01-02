@@ -7,7 +7,9 @@ const { chromium, devices } = createRequire(import.meta.url)('playwright')
 const [dir, ...picked] = process.argv.slice(2)
 const out = resolve(dir ?? 'shots/tmp')
 const all = ['sample', 'sample_big', 'lantern', 'dark', 'near', 'far', 'big_slam', 'big_pillar', 'big_ray', 'ray_fire', 'apart', 'own_big', 'both_big', 'swings', 'big_short', 'just', 'low',
-  'vs_small', 'small_dive', 'own_small', 'vs_huge', 'huge_quake', 'huge_press', 'huge_throw', 'own_huge', 'behind_huge', 'enter', 'swarm', 'swarm_big', 'swarm_behind', 'swarm_off', 'faint', 'faint_shots', 'things', 'things_on']
+  'vs_small', 'small_dive', 'own_small', 'vs_huge', 'huge_quake', 'huge_press', 'huge_throw', 'own_huge', 'behind_huge', 'enter', 'swarm', 'swarm_big', 'swarm_behind', 'swarm_off', 'faint', 'faint_shots', 'things', 'things_on',
+  'ui_home', 'f_start', 'f_lantern', 'f_light', 'f_wild', 'f_swap', 'f_break', 'f_vine', 'f_pond', 'f_dark', 'f_moon', 'f_lit', 'f_east', 'f_worn', 'f_fight', 'f_fight_dark', 'f_fight_pond',
+  'ui_meet', 'ui_meet_pack', 'ui_won', 'ui_lost', 'ui_party', 'ui_party_add', 'ui_make', 'ui_tune', 'ui_tune_mid', 'ui_share', 'ui_practice', 'ui_travel']
 const names = picked.length ? picked : all
 mkdirSync(out, { recursive: true })
 const browser = await chromium.launch()

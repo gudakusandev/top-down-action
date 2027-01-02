@@ -55,6 +55,16 @@
 - 強さを変えたら、人の代役(`rookie` / `learner` / `player`)が勝てる割合も必ず測る。AI同士の勝率だけでは、人が勝てない相手になる。範囲は `tests/levels.test.ts`
 - 表示は、1つ前と今の状態の間をつないで描く
 
+## 歩く場
+
+- `Field` が1つの地域を受け持つ。歩く間も戦う間も、体を動かすのは `Battle` で、`field.battle` がいまの場
+- `phase` は `walk` / `meet`(間合いを取る)/ `fight` / `cross`(水を渡る)。決着したら `settle()`、途中でやめるなら `quit()`
+- 歩いている間に起きたことは `notes` に積む。画面を開く、音を鳴らすは `src/journey.ts` が `notes` を読んで行う
+- 持ち物と個体は `Keeper`(`roster.ts`)だけが書き換える。できないときは理由の文を返し、何も変えない
+- 手元の個体は、`data.forms` に個体の番号(`y1` など)で足した「その1体だけの型」として扱う。戦いの計算は、調整された個体かどうかを知らない
+- 保存するのは `field.progress` だけ。形を変えたら、`mend` で古い物を読めるようにする
+- 画面は `src/ui/sheet.ts` の1枚に出す。押した物は `data-do`、選んだ物は `data-value` で受ける
+
 ## 確かめ方
 
 | 命令 | 中身 |
@@ -63,13 +73,14 @@
 | `npm run autobattle -- 20 --only=1対1` | AI同士の自動対戦。16×16の勝率表。1組あたりの回数を渡す。`--only` は題の一部で、付けないと全部(十数分)。`--moves` で技ごとの削った量、`--set=forms.iwakura.stats.hp=230` で、ファイルを書き換えずに値を試せる |
 | `npm run autobattle -- --only=編成60` | 編成同士。上限まで詰めた編成を無作為な相手と戦わせ、合格の4条件を判定する。`--only=編成90` は約5分。`--ai=strong` で強さを変える。`--ai` が無ければ、ふつう同士と手強い同士を半分ずつ |
 | `npm run autobattle -- 10 --only=群れ` | 1体や編成で群れに挑む。全方向をふさがれた場面を、種と時刻つきで出す |
+| `npm run region -- 24 --only=場所` | 地域の野生に、人の代役(`rookie` / `learner` / `player`)を挑ませる。`--only=群れ` は上限いっぱいの編成すべて、`--only=調整` は付け替えと配分でどれだけ強くなるか(約10分)。`--level=boulder:easy` `--team=pack:mochizuki+hanekake` で、ファイルを書き換えずに試せる |
 | `npm run hunt -- 200` | 相手を見ない連打で、どれだけ勝てるかを探す。1組あたりの秒数を渡す。`--ai=strong` で相手の強さ、`--pairs=iwakura:ochizuki,…`(自分:相手)で組を絞る |
 | `npm run build` | 1つのHTML(`dist/index.html`)にまとめる |
 | `npm run shots` | 場面ごとのスクリーンショット(先に build)。`-- 出力先 場面名` で絞る |
 | `npm run pair -- 前のhtml` | 直す前と後を、6つの場面で左右に並べる(先に build)。前の分は、直す前の `dist/index.html` を写しておく。`-- 前のhtml 出力先 場面名` で絞る |
 | `npm run bodies` | 体を大きく、8方向と技の動きで見る(先に build)。`-- 出力先 iwakura hanekake` のように型を並べる、`--energy=0.2` `--speed=1` `--at=x,z` `--face=度` |
 | `npm run readable` | 体、輪、線、危険色が地面から見分けられるかを数値で出す(先に build) |
-| `npm run touch` | 指の操作を流して確認(先に build) |
+| `npm run touch` | 指の操作を流して確認(先に build)。`-- garden` のように、部分だけを流せる |
 
 画面の命令は、環境変数 `DIST` で、読む先のフォルダーを替えられる(ふだんは `dist`)。
 
@@ -84,7 +95,9 @@
 | `data/things.json` | 場に残る物 |
 | `data/ai.json` | AIの性格。能力値には触れない |
 | `data/palette.json` | 画面で使う32色(背景8、4種に各5、表示3、危険1) |
-| `data/garden.json` | 庭の飾りと道具の置き場所 |
+| `data/garden.json` | 対戦で使う庭の、飾りと道具の置き場所 |
+| `data/region.json` | 歩く地域。地形、石灯籠、障害、灯火、野生の居場所と強さ |
+| `data/growth.json` | 灯火の要る数と得る数、付け替えと配分の上限、編成の上限、戻ってくる時間 |
 | `data/text.json` | 文章と表示名 |
 
 値を変えたら `TUNING_LOG.md` に前後の値と理由を書く。
@@ -93,3 +106,4 @@
 
 ヨモリ yomori / 種 species / 型 form / 個体 unit / 火種 spark / 灯火 ember / 気力 energy。
 大きさは size。編成は team、控えは reserves、交代は relief、群れは swarm。技は move、通常技は normal、大技は big、回避は dodge、ロックは lock。
+地域は region、石灯籠は lantern、置き灯籠は lamp、障害は gate、水を渡る所は crossing、野生の居場所は spot。持ち物は roster、編成(手元の個体)は party、宿っている1体は lead、付け替えは swap、配分は shift、歩く場は field。
