@@ -1,97 +1,97 @@
 {
   "iwakura": {
     "name": "イワクラ", "main": "stone", "sub": "stone", "cost": 60,
-    "stats": { "hp": 264, "speed": 88, "power": 1.15, "regen": 12, "turn": 1.5 },
+    "stats": { "hp": 276, "speed": 88, "power": 1.15, "regen": 12, "turn": 1.5 },
     "best": "near", "worst": "far", "bands": { "near": 36, "mid": 117, "far": 160 },
     "moves": { "near": { "normal": "swat", "big": "quake" }, "mid": { "normal": "fissure", "big": "press" }, "far": { "normal": "boulder", "big": null } }
   },
   "kokemusu": {
     "name": "コケムス", "main": "stone", "sub": "grass", "cost": 55,
-    "stats": { "hp": 268, "speed": 80, "power": 1.2, "regen": 12, "turn": 1.5 },
+    "stats": { "hp": 261, "speed": 80, "power": 1.2, "regen": 12, "turn": 1.5 },
     "best": "near", "worst": "far", "bands": { "near": 50, "mid": 117, "far": 160 },
     "moves": { "near": { "normal": "swat", "big": "rootpull" }, "mid": { "normal": "fissure", "big": "press" }, "far": { "normal": "boulder", "big": null } }
   },
   "korogan": {
     "name": "コロガン", "main": "stone", "sub": "bug", "cost": 45,
-    "stats": { "hp": 206, "speed": 96, "power": 1.0, "regen": 12, "turn": 1.7 },
+    "stats": { "hp": 204, "speed": 96, "power": 1.0, "regen": 12, "turn": 1.7 },
     "best": "mid", "worst": "far", "bands": { "near": 50, "mid": 117, "far": 160 },
     "moves": { "near": { "normal": "swat", "big": "press" }, "mid": { "normal": "fissure", "big": "roll" }, "far": { "normal": "boulder", "big": null } }
   },
   "ochizuki": {
-    "name": "オチヅキ", "main": "stone", "sub": "moon", "cost": 55,
-    "stats": { "hp": 212, "speed": 96, "power": 1.1, "regen": 12, "turn": 1.5 },
+    "name": "オチヅキ", "main": "stone", "sub": "moon", "cost": 50,
+    "stats": { "hp": 226, "speed": 96, "power": 1.1, "regen": 12, "turn": 1.5 },
     "best": "far", "worst": "near", "bands": { "near": 50, "mid": 84, "far": 160 },
     "moves": { "near": { "normal": "swat", "big": null }, "mid": { "normal": "fissure", "big": "press" }, "far": { "normal": "boulder", "big": "moonfall" } }
   },
   "togegaki": {
-    "name": "トゲガキ", "main": "grass", "sub": "stone", "cost": 45,
-    "stats": { "hp": 156, "speed": 102, "power": 1.22, "regen": 12, "turn": 14 },
+    "name": "トゲガキ", "main": "grass", "sub": "stone", "cost": 40,
+    "stats": { "hp": 160, "speed": 102, "power": 1.22, "regen": 12, "turn": 14 },
     "best": "mid", "worst": "near", "bands": { "near": 44, "mid": 106, "far": 164 },
     "moves": { "near": { "normal": "fend", "big": null }, "mid": { "normal": "whip", "big": "hedge" }, "far": { "normal": "seeds", "big": "rootrun" } }
   },
   "shigeri": {
     "name": "シゲリ", "main": "grass", "sub": "grass", "cost": 35,
-    "stats": { "hp": 126, "speed": 108, "power": 1.08, "regen": 12, "turn": 14 },
+    "stats": { "hp": 132, "speed": 108, "power": 1.08, "regen": 12, "turn": 14 },
     "best": "mid", "worst": "near", "bands": { "near": 44, "mid": 106, "far": 164 },
     "moves": { "near": { "normal": "fend", "big": null }, "mid": { "normal": "whip", "big": "sprout" }, "far": { "normal": "seeds", "big": "rootrun" } }
   },
   "tsurubane": {
     "name": "ツルバネ", "main": "grass", "sub": "bug", "cost": 30,
-    "stats": { "hp": 110, "speed": 112, "power": 0.91, "regen": 12, "turn": 14 },
+    "stats": { "hp": 114, "speed": 112, "power": 0.91, "regen": 12, "turn": 14 },
     "best": "mid", "worst": "near", "bands": { "near": 30, "mid": 106, "far": 164 },
     "moves": { "near": { "normal": "fend", "big": null }, "mid": { "normal": "whip", "big": "hook" }, "far": { "normal": "seeds", "big": "rootrun" } }
   },
   "yoibana": {
     "name": "ヨイバナ", "main": "grass", "sub": "moon", "cost": 40,
-    "stats": { "hp": 138, "speed": 92, "power": 1.08, "regen": 12, "turn": 14 },
+    "stats": { "hp": 132, "speed": 92, "power": 1.08, "regen": 12, "turn": 14 },
     "best": "mid", "worst": "near", "bands": { "near": 44, "mid": 106, "far": 164 },
     "moves": { "near": { "normal": "fend", "big": null }, "mid": { "normal": "whip", "big": "nightbloom" }, "far": { "normal": "seeds", "big": "rootrun" } }
   },
   "kachiage": {
     "name": "カチアゲ", "main": "bug", "sub": "stone", "cost": 25,
-    "stats": { "hp": 104, "speed": 124, "power": 1.35, "regen": 11.5, "turn": 18 },
+    "stats": { "hp": 112, "speed": 124, "power": 1.42, "regen": 11.5, "turn": 18 },
     "best": "near", "worst": "far", "bands": { "near": 30, "mid": 74, "far": 120 },
     "moves": { "near": { "normal": "scratch", "big": "uppercut" }, "mid": { "normal": "hop", "big": "dive" }, "far": { "normal": "needle", "big": null } }
   },
   "itomaki": {
     "name": "イトマキ", "main": "bug", "sub": "grass", "cost": 20,
-    "stats": { "hp": 78, "speed": 140, "power": 1.15, "regen": 11.5, "turn": 18 },
+    "stats": { "hp": 86, "speed": 140, "power": 1.2, "regen": 11.5, "turn": 18 },
     "best": "near", "worst": "far", "bands": { "near": 30, "mid": 74, "far": 120 },
     "moves": { "near": { "normal": "scratch", "big": "webring" }, "mid": { "normal": "hop", "big": "dive" }, "far": { "normal": "needle", "big": null } }
   },
   "hanekake": {
     "name": "ハネカケ", "main": "bug", "sub": "bug", "cost": 15,
-    "stats": { "hp": 56, "speed": 134, "power": 0.82, "regen": 11.5, "turn": 18 },
+    "stats": { "hp": 61, "speed": 134, "power": 1, "regen": 11.5, "turn": 18 },
     "best": "near", "worst": "far", "bands": { "near": 30, "mid": 74, "far": 120 },
     "moves": { "near": { "normal": "scratch", "big": "wingdance" }, "mid": { "normal": "hop", "big": "dive" }, "far": { "normal": "needle", "big": null } }
   },
   "otoribi": {
     "name": "オトリビ", "main": "bug", "sub": "moon", "cost": 25,
-    "stats": { "hp": 84, "speed": 118, "power": 1.15, "regen": 11.5, "turn": 18 },
+    "stats": { "hp": 82, "speed": 118, "power": 1.15, "regen": 11.5, "turn": 18 },
     "best": "near", "worst": "far", "bands": { "near": 30, "mid": 74, "far": 120 },
     "moves": { "near": { "normal": "scratch", "big": "foxfire" }, "mid": { "normal": "hop", "big": "dive" }, "far": { "normal": "needle", "big": null } }
   },
   "ishifuri": {
     "name": "イシフリ", "main": "moon", "sub": "stone", "cost": 45,
-    "stats": { "hp": 164, "speed": 96, "power": 1.22, "regen": 11, "turn": 14 },
+    "stats": { "hp": 167, "speed": 96, "power": 1.22, "regen": 11, "turn": 14 },
     "best": "far", "worst": "near", "bands": { "near": 44, "mid": 106, "far": 180 },
     "moves": { "near": { "normal": "shove", "big": null }, "mid": { "normal": "spark_shot", "big": "pillar" }, "far": { "normal": "arrow", "big": "rockfall" } }
   },
   "tsukinowa": {
     "name": "ツキノワ", "main": "moon", "sub": "grass", "cost": 35,
-    "stats": { "hp": 122, "speed": 106, "power": 1.08, "regen": 11, "turn": 14 },
+    "stats": { "hp": 113, "speed": 106, "power": 1.08, "regen": 11, "turn": 14 },
     "best": "far", "worst": "near", "bands": { "near": 44, "mid": 92, "far": 180 },
     "moves": { "near": { "normal": "shove", "big": null }, "mid": { "normal": "spark_shot", "big": "pillar" }, "far": { "normal": "arrow", "big": "moonring" } }
   },
   "hagureboshi": {
     "name": "ハグレボシ", "main": "moon", "sub": "bug", "cost": 30,
-    "stats": { "hp": 122, "speed": 106, "power": 0.91, "regen": 11, "turn": 14 },
+    "stats": { "hp": 113, "speed": 106, "power": 0.91, "regen": 11, "turn": 14 },
     "best": "far", "worst": "near", "bands": { "near": 44, "mid": 76, "far": 180 },
     "moves": { "near": { "normal": "shove", "big": null }, "mid": { "normal": "spark_shot", "big": "pillar" }, "far": { "normal": "arrow", "big": "comet" } }
   },
   "mochizuki": {
     "name": "モチヅキ", "main": "moon", "sub": "moon", "cost": 40,
-    "stats": { "hp": 130, "speed": 90, "power": 1.08, "regen": 11, "turn": 14 },
+    "stats": { "hp": 107, "speed": 90, "power": 1.08, "regen": 11, "turn": 14 },
     "best": "far", "worst": "near", "bands": { "near": 44, "mid": 118, "far": 180 },
     "moves": { "near": { "normal": "shove", "big": null }, "mid": { "normal": "spark_shot", "big": "pillar" }, "far": { "normal": "arrow", "big": "moonbeam" } }
   }

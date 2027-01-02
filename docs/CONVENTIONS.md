@@ -61,9 +61,9 @@
 |---|---|
 | `npm test` | 計算部分の試験 |
 | `npm run autobattle -- 20 --only=1対1` | AI同士の自動対戦。16×16の勝率表。1組あたりの回数を渡す。`--only` は題の一部で、付けないと全部(十数分)。`--moves` で技ごとの削った量、`--set=forms.iwakura.stats.hp=230` で、ファイルを書き換えずに値を試せる |
-| `npm run autobattle -- --only=編成60` | 編成同士。上限まで詰めた編成を無作為な相手と戦わせ、合格の4条件を判定する。`--only=編成90` は約5分。`--ai=strong` で強さを変える |
+| `npm run autobattle -- --only=編成60` | 編成同士。上限まで詰めた編成を無作為な相手と戦わせ、合格の4条件を判定する。`--only=編成90` は約5分。`--ai=strong` で強さを変える。`--ai` が無ければ、ふつう同士と手強い同士を半分ずつ |
 | `npm run autobattle -- 10 --only=群れ` | 1体や編成で群れに挑む。全方向をふさがれた場面を、種と時刻つきで出す |
-| `npm run hunt -- 200` | 相手を見ない連打で、どれだけ勝てるかを探す。1組あたりの秒数を渡す。`--ai=strong` で相手の強さ、`--pairs=自分-相手,…` で組を絞る |
+| `npm run hunt -- 200` | 相手を見ない連打で、どれだけ勝てるかを探す。1組あたりの秒数を渡す。`--ai=strong` で相手の強さ、`--pairs=iwakura:ochizuki,…`(自分:相手)で組を絞る |
 | `npm run build` | 1つのHTML(`dist/index.html`)にまとめる |
 | `npm run shots` | 場面ごとのスクリーンショット(先に build)。`-- 出力先 場面名` で絞る |
 | `npm run pair -- 前のhtml` | 直す前と後を、6つの場面で左右に並べる(先に build)。前の分は、直す前の `dist/index.html` を写しておく。`-- 前のhtml 出力先 場面名` で絞る |

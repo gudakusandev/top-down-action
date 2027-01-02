@@ -1,30 +1,30 @@
 import type { GameData } from '../src/sim/types.ts'
 import { runDuel } from '../src/sim/run.ts'
 
+/** 測った割合(%)に足す余裕。1つの平均は300戦ほどで、3%ほどぶれる。その2回分より少し広く取る */
+export const ROOM = 8
+/** コストの差がここまでなら、同じくらいとみなす */
+const NEAR = 10
+
 /**
- * 勝率の試験に使う6つの型。コストが同じくらいの2つずつで、大きさも得意な距離も偏らない。
- * 巨大の近と遠(60と55)、中型の中と遠(35)、小型の近と中型の中(25)
+ * bot が、コストの近い相手すべてに勝つ割合(%)。型ごと。
+ * 1組ずつの勝率は見ない。1対1の苦手は編成で補うもので、残しておく。見張るのは、どの相手にも通る戦い方が無いこと
  */
-const MATES = [['iwakura', 'ochizuki'], ['shigeri', 'mochizuki'], ['kachiage', 'tsurubane']]
-/** 試す側と相手。測った値の表も、この順に並べる */
-export const PAIRS = MATES.flatMap(([a, b]) => [[a, a], [a, b], [b, a], [b, b]])
-
-/** 測った割合に足す余裕(%)。40回では8%ほどぶれるので、その2回分 */
-export const ROOM = 15
-/** 考えない戦い方が、ここまで勝ってはいけない(docs/TUNING_LOG.md の「調整をやめる基準」) */
-export const CHEAP = 60
-
-/** 勝った割合(%)。draws: 時間切れも、負けなかった方に入れる */
-export function rate(data: GameData, [me, foe]: string[], ai: string, foeAi: string, { times = 40, draws = false } = {}): number {
-  let n = 0
-  for (let s = 0; s < times; s++) {
-    const { winner } = runDuel(data, { form: me, ai }, { form: foe, ai: foeAi }, s)
-    if (winner === 0 || (draws && winner === null)) n++
-  }
-  return (100 * n) / times
+export function near(data: GameData, bot: string, ai: string, { times = 3, draws = false } = {}): { mean: number; rows: [string, number][] } {
+  const ids = Object.keys(data.forms)
+  let win = 0, all = 0
+  const rows = ids.map((me): [string, number] => {
+    let w = 0, n = 0
+    for (const foe of ids) {
+      if (Math.abs(data.forms[me].cost - data.forms[foe].cost) > NEAR) continue
+      for (let s = 0; s < times; s++) {
+        const { winner } = runDuel(data, { form: me, ai: bot }, { form: foe, ai }, s)
+        if (winner === 0 || (draws && winner === null)) w++
+        n++
+      }
+    }
+    win += w; all += n
+    return [me, (100 * w) / n]
+  })
+  return { mean: (100 * win) / all, rows }
 }
-
-/** どの組もならした割合 */
-export const mean = (of: (pair: string[]) => number): number => PAIRS.reduce((s, p) => s + of(p), 0) / PAIRS.length
-/** 測った値の並びを、組ごとの行にほどく */
-export const rows = (seen: number[]): [string, string, number][] => PAIRS.map(([me, foe], i) => [me, foe, seen[i]])

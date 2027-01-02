@@ -41,7 +41,11 @@ export async function formation(data: GameData, limit: number, ai: string, stren
   const teams = fullTeams(data, limit)
   const rng = makeRng(limit)
   let seed = 0
-  const job = (i: number, j: number, n: number): Job => ({ a: { team: shuffled(teams[i], rng), ai }, b: { team: shuffled(teams[j], rng), ai }, n, seed: (seed += 1000) })
+  // both: 「ふつう」同士と「手強い」同士を半分ずつ。AIの強さごとのくせに、結果が寄らないようにする
+  const job = (i: number, j: number, n: number): Job => {
+    const level = ai === 'both' ? (rng() < 0.5 ? 'standard' : 'strong') : ai
+    return { a: { team: shuffled(teams[i], rng), ai: level }, b: { team: shuffled(teams[j], rng), ai: level }, n, seed: (seed += 1000) }
+  }
   // 出す順を1戦ごとに変えるため、1つの組を2戦ずつに分けて頼む(2戦で左右を入れ替える)
   const many = (i: number, j: number, n: number): Job[] => Array.from({ length: n / 2 }, () => job(i, j, 2))
 

@@ -1,5 +1,5 @@
 // AI同士を自動対戦させて、勝率を表で出す。
-// 使い方: npm run autobattle -- [1組あたりの回数] [--only=題の一部] [--ai=編成に使う強さ] [--moves] [--set=パス=値,…]
+// 使い方: npm run autobattle -- [1組あたりの回数] [--only=題の一部] [--ai=編成に使う強さ。standard / strong / both(既定)] [--moves] [--set=パス=値,…]
 // 題: 1対1 / 編成60 / 編成90 / 群れ / camper / charger / AIの強さ / 連打。全部だと十数分かかるので、ふだんは --only で選ぶ
 import { checkData } from '../src/sim/data.ts'
 import { fullTeams, teamCost } from '../src/sim/teams.ts'
@@ -9,12 +9,14 @@ import { type Job, type Tally, battles, patchedData } from './pool.ts'
 const args = process.argv.slice(2)
 const N = Number(args.find((v) => /^\d+$/.test(v)) ?? 20)
 const only = args.find((v) => v.startsWith('--only='))?.slice(7)
-const AI = args.find((v) => v.startsWith('--ai='))?.slice(5) ?? 'standard'
+const AI = args.find((v) => v.startsWith('--ai='))?.slice(5) ?? 'both'
 const data = patchedData()
 const problems = checkData(data)
 if (problems.length) { console.error(problems.join('\n')); process.exit(1) }
 
-const LEVEL: Record<string, string> = { easy: 'よわい', standard: 'ふつう', strong: '手強い' }
+const LEVEL: Record<string, string> = { easy: 'よわい', standard: 'ふつう', strong: '手強い', both: 'ふつう同士と手強い同士を半分ずつ' }
+/** 編成の順位に使う強さ。both は2つを半分ずつ。AIのくせに寄らないように */
+const USED = AI === 'both' ? ['standard', 'strong'] : [AI]
 const FORMS = Object.keys(data.forms)
 const pct = (v: number): string => `${Math.round(v * 100)}%`
 const name = (id: string): string => data.forms[id].name
@@ -42,7 +44,7 @@ async function matrix(ai: string): Promise<void> {
     const mine = FORMS.map((b) => at.get(`${a}/${b}`) ?? at.get(`${b}/${a}`)!)
     const mean = (f: (t: Tally) => number): number => mine.reduce((v, t) => v + f(t), 0) / mine.length
     const avg = FORMS.filter((b) => b !== a).reduce((v, b) => v + wins(a, b), 0) / (FORMS.length - 1)
-    if (ai === AI) strength[a] = avg
+    if (USED.includes(ai)) strength[a] = (strength[a] ?? 0) + avg / USED.length
     console.log(`| ${name(a)} | ${data.forms[a].cost} | ${FORMS.map((b) => (a === b ? `(${pct(wins(a, b))})` : pct(wins(a, b)))).join(' | ')} | ${pct(avg)} | ${mean((t) => t.sec).toFixed(0)} | ${pct(mean((t) => t.draw / t.n))} |`)
   }
   if (args.includes('--moves')) for (const [i, [a, b]] of pairs.entries()) { console.log(`${name(a)} 対 ${name(b)}`); moves(res[i]) }
@@ -96,7 +98,7 @@ const used = new Map<number, Set<string>>()
 
 /** 編成同士。1対1の強さが分かっていなければ、先に測る。上限を全部測ったら、合わせて見る */
 async function teams(limit: number): Promise<void> {
-  if (!Object.keys(strength).length) await matrix(AI)
+  if (!Object.keys(strength).length) for (const ai of USED) await matrix(ai)
   console.log(`\n### 編成同士(上限${limit}、${LEVEL[AI]})\n`)
   used.set(limit, await formation(data, limit, AI, strength, limit === data.rules.team.limits[0] ? 40 : 20))
   if (used.size < data.rules.team.limits.length) return

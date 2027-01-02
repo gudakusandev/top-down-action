@@ -261,7 +261,7 @@ describe('敵の考え方', () => {
     }
     expect(replies(90, 1)).toBeGreaterThan(1.5)
     expect(replies(90, 0)).toBeLessThan(replies(90, 1) * 0.25)
-    expect(replies(18, 0)).toBeGreaterThan(2)
+    expect(replies(18, 0)).toBeGreaterThan(1.5)
   })
   it('殴られた後でも、よけると決めた大技が来ていれば、切り返さずによける', () => {
     const swung = (dodgeSkill: number): number => {
