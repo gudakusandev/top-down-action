@@ -2,18 +2,33 @@ import rules from '../../data/rules.json' with { type: 'json' }
 import forms from '../../data/forms.json' with { type: 'json' }
 import moves from '../../data/moves.json' with { type: 'json' }
 import ai from '../../data/ai.json' with { type: 'json' }
+import species from '../../data/species.json' with { type: 'json' }
+import things from '../../data/things.json' with { type: 'json' }
 import type { Band, Form, GameData, Move } from './types.ts'
 import { BANDS } from './types.ts'
+import { clamp } from './math.ts'
+import { atTarget } from './shapes.ts'
 
 /** データファイルの写しを作る。調整画面や試験で書き換えても、元は変わらない */
 export function loadData(): GameData {
-  return structuredClone({ rules, forms, moves, ai }) as unknown as GameData
+  return complete(structuredClone({ rules, species, things, forms, moves, ai }) as unknown as GameData)
+}
+
+/** 体の大きさは、メインの種で決まる。型のデータには書かない */
+export function complete(data: GameData): GameData {
+  for (const f of Object.values(data.forms)) {
+    const s = data.species[f.main]
+    f.size ??= s.size
+    f.radius ??= s.radius
+  }
+  return data
 }
 
 /** 動かない相手に当たる距離の範囲(縁から縁)。撃つ側の体の半径だけに依存する部分も含む */
 export function gapRange(move: Move, selfRadius: number): { min: number; max: number } {
   const dash = move.dash?.max ?? 0
   const s = move.shape
+  if (move.path === 'behind') return { min: 0, max: move.range ?? 0 }
   switch (s.type) {
     case 'arc':
     case 'line':
@@ -21,15 +36,41 @@ export function gapRange(move: Move, selfRadius: number): { min: number; max: nu
     case 'circle':
       if (s.at === 'target') return { min: s.minRange ?? 0, max: s.range ?? 0 }
       return { min: 0, max: s.radius - selfRadius + dash }
+    case 'bar':
+    case 'cluster':
+    case 'ring':
+      return { min: s.minRange ?? 0, max: s.range }
     case 'shot':
+    case 'none':
       return { min: 0, max: s.range }
   }
 }
 
-/** 動かない相手に、実際に当たるいちばん遠い距離。画面に描く用。狙う位置に円を出す技は、円の広さと相手の体の分だけ外にも届く */
+/** 動かない相手に、実際に当たるいちばん遠い距離。画面に描く用。狙う位置に出す技は、範囲の広さと相手の体の分だけ外にも届く */
 export function trueReach(move: Move, selfRadius: number, targetRadius: number): number {
   const s = move.shape
-  return gapRange(move, selfRadius).max + (s.type === 'circle' && s.at === 'target' ? s.radius + targetRadius : 0)
+  let wide = 0
+  if (s.type === 'bar') wide = s.halfWidth + targetRadius
+  else if (s.type === 'cluster') wide = s.radius + targetRadius + Math.max(...s.spots.map(([f, w]) => (w === 0 ? f : 0)))
+  else if (s.type === 'ring' || (s.type === 'circle' && atTarget(s))) wide = s.radius + targetRadius
+  return gapRange(move, selfRadius).max + wide
+}
+
+/** 構え終わってから、その距離の相手に当たるまでのティック数 */
+export function lateTicks(m: Move, gap: number): number {
+  const s = m.shape
+  const wait = m.delay ?? 0
+  if (s.type === 'shot') return (gap / s.speed) * 60
+  if (s.type === 'line' && (m.grow || m.path === 'roll')) return m.active * clamp((gap - s.inner) / (s.outer - s.inner), 0, 1)
+  // 輪は、縮んで真ん中の体に触れるまで
+  if (s.type === 'ring') return wait + m.active * 0.7
+  return wait
+}
+
+/** 全部当てたときの威力。続きの技と、置いた物が撃つ分も入れる */
+export function fullPower(data: GameData, m: Move): number {
+  const gun = m.leave ? data.things[m.leave].shoots : undefined
+  return m.power * (m.times ?? 1) + (m.next ? data.moves[m.next].power : 0) + (gun ? data.moves[gun.move].power * gun.times : 0)
 }
 
 /** その型の技のうち、いちばん遠くまで届く距離 */
@@ -59,7 +100,20 @@ export function plainBand(form: Form, gap: number): Band {
 /** データの書き間違いを見つける。問題がなければ空 */
 export function checkData(data: GameData): string[] {
   const out: string[] = []
+  for (const [id, m] of Object.entries(data.moves)) {
+    if (m.next && !data.moves[m.next]) out.push(`${id}: 続きの技 ${m.next} がない`)
+    if (m.leave && !data.things[m.leave]) out.push(`${id}: 物 ${m.leave} がない`)
+    if (m.times && m.active % m.times !== 0) out.push(`${id}: 当たる長さが、回数で割り切れない`)
+    if (m.path === 'roll' && m.shape.type !== 'line') out.push(`${id}: 転がる技は直線だけ`)
+    if ((m.path === 'leap' || m.path === 'loop') && !(m.shape.type === 'circle' && m.shape.at === 'target')) out.push(`${id}: ${m.path} は、狙う位置の円だけ`)
+  }
+  for (const [id, s] of Object.entries(data.species)) {
+    for (const k of [s.dodge.leave, s.trait.leave]) if (k && !data.things[k]) out.push(`${id}: 物 ${k} がない`)
+    if (s.dodge.invuln > s.dodge.ticks) out.push(`${id}: 回避より、当たらない間の方が長い`)
+  }
+  for (const [id, t] of Object.entries(data.things)) if (t.shoots && !data.moves[t.shoots.move]) out.push(`${id}: 技 ${t.shoots.move} がない`)
   for (const [id, f] of Object.entries(data.forms)) {
+    if (!data.species[f.main] || !data.species[f.sub]) { out.push(`${id}: 種がない`); continue }
     if (!(f.bands.near < f.bands.mid && f.bands.mid < f.bands.far)) out.push(`${id}: 距離帯の順番が逆`)
     if (f.moves[f.worst].big) out.push(`${id}: 苦手距離に大技がある`)
     if (f.best === f.worst) out.push(`${id}: 得意距離と苦手距離が同じ`)

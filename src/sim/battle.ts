@@ -1,20 +1,56 @@
-import type { Action, Form, GameData, HitRecord, Input, Move, Shot, SimEvent, Unit } from './types.ts'
+import type { Action, Blow, DodgeSpec, Form, GameData, HitRecord, Input, Move, Pose, Shape, Shot, SimEvent, Thing, ThingSpec, Trait, Unit } from './types.ts'
 import { NO_INPUT } from './types.ts'
 import { gapRange, longestReach, nextBand, plainBand, trueReach } from './data.ts'
 import { TAU, angleDiff, clamp, lerp } from './math.ts'
-import { type Pose, shapeHits } from './shapes.ts'
+import { atTarget, distToShape, farther, live, segDist } from './shapes.ts'
 
 const DT = 1 / 60
 /** 次の1体が出る場所を探す細かさ */
 const RINGS = 8
 const SPOKES = 24
+/** 相手の背後に出られないとき、ずらして試す角度(度) */
+const BEHIND = [0, 30, -30, 60, -60, 90, -90, 130, -130, 180]
+const NO_TRAIT: Trait = {}
+
+type Acting = Extract<Action, { type: 'move' }>
+/** 1ティック分の、当たる所。体から出ている技も、体から離れた攻撃も、ここで同じ形にする */
+interface Swing { from: Unit; team: number; moveId: string; m: Move; shape: Shape; pose: Pose; hit: number[]; mult: number; direct: boolean }
+interface Found { from: Unit; to: Unit; moveId: string; mult: number; dx: number; dz: number; direct: boolean; serial: number }
+/** 攻撃の範囲と、それを出す位置。表示も、当たりの判定も、AIも、これだけを見る */
+export interface Strike { shape: Shape; pose: Pose }
 
 export interface Entry { team: number; formId: string; x: number; z: number }
+
+/** 出だしを速く、終わりを遅く進むとき、t ティック目に進む割合 */
+const ease = (t: number, ticks: number): number => (1 - (t - 1) / ticks) ** 2 - (1 - t / ticks) ** 2
+
+/** 当たった体が押される向き。円は中心から外へ、帯は奥へ、転がる体は横へ、引き寄せる技は逆へ */
+function pushWay(s: Swing, o: Unit): { dx: number; dz: number } {
+  const c = Math.cos(s.pose.facing)
+  const n = Math.sin(s.pose.facing)
+  const rx = o.x - s.pose.x
+  const rz = o.z - s.pose.z
+  let dx = rx
+  let dz = rz
+  if (s.shape.type === 'bar') { dx = c; dz = n }
+  else if (s.m.path === 'roll') {
+    const side = -rx * n + rz * c >= 0 ? 1 : -1
+    dx = c * 0.5 - n * side
+    dz = n * 0.5 + c * side
+  } else if (atTarget(s.shape) && Math.hypot(o.x - s.pose.aimX, o.z - s.pose.aimZ) >= 2) { dx = o.x - s.pose.aimX; dz = o.z - s.pose.aimZ }
+  if (s.m.pull !== undefined) { dx = -rx; dz = -rz }
+  const l = Math.hypot(dx, dz) || 1
+  return { dx: dx / l, dz: dz / l }
+}
 
 export class Battle {
   data: GameData
   units: Unit[] = []
   shots: Shot[] = []
+  /** 体から離れて、後から当たる攻撃 */
+  blows: Blow[] = []
+  /** 場に残っている物 */
+  things: Thing[] = []
   /** 直前の step で起きたこと */
   events: SimEvent[] = []
   hits: HitRecord[] = []
@@ -28,6 +64,8 @@ export class Battle {
   /** 型ごとの、始めたときの体力 */
   private full: Record<string, number>
   private nextShot = 1
+  private nextBlow = 1
+  private nextThing = 1
   private nextSerial = 1
 
   /** reserves: 場の個体が全員倒れたら、先頭から1体ずつ出る */
@@ -50,6 +88,7 @@ export class Battle {
       hp, maxHp: hp, energy: this.data.rules.energy.start,
       targetId: -1, lockTick: -Infinity, band: 'far', outOfRange: false,
       action: { type: 'idle' }, freeze: 0, staggerGuard: 0, buffer: null, engaged: false,
+      held: 0, holdGuard: 0, rush: 0,
     }
     this.units.push(u)
     return u
@@ -63,6 +102,10 @@ export class Battle {
 
   form(u: Unit): Form { return this.data.forms[u.formId] }
   move(id: string): Move { return this.data.moves[id] }
+  dodgeOf(u: Unit): DodgeSpec { return this.data.species[this.form(u).main].dodge }
+  /** その技に効く、サブの特性 */
+  traitOf(u: Unit, m: Move): Trait { return m.unique ? NO_TRAIT : this.data.species[this.form(u).sub].trait }
+  spec(w: Thing): ThingSpec { return this.data.things[w.kind] }
   target(u: Unit): Unit | null {
     const t = this.units[u.targetId]
     return t && t.hp > 0 ? t : null
@@ -93,43 +136,101 @@ export class Battle {
     const e = this.data.rules.energy
     return lerp(e.minMult, e.maxMult, clamp(energy / e.max, 0, 1))
   }
-  totalTicks(m: Move): number { return m.windup + m.active + m.recovery }
+  /** 技を出した体が、当たりの間ずっと動けない長さ。後から当たる技は、放したらすぐ次へ移る */
+  liveTicks(m: Move): number { return m.delay === undefined ? m.active : 1 }
+  totalTicks(m: Move): number { return m.windup + this.liveTicks(m) + m.recovery }
 
-  /** 技が当たる瞬間の、撃つ側の位置と向き。踏み込みの残りも見込む */
-  strikePose(u: Unit): Pose {
+  /** いま出している技の、範囲の全体と、当たる瞬間の位置と向き。踏み込みの残りも見込む */
+  strike(u: Unit): Strike {
     const a = u.action
     const radius = this.form(u).radius
-    if (a.type !== 'move') return { x: u.x, z: u.z, facing: u.facing, radius, aimX: u.x, aimZ: u.z }
+    if (a.type !== 'move') return { shape: { type: 'none', range: 0 }, pose: { x: u.x, z: u.z, facing: u.facing, radius, aimX: u.x, aimZ: u.z } }
     const m = this.move(a.moveId)
-    let left = a.dashLeft
-    let aimX = a.aimX
-    let aimZ = a.aimZ
-    if (!a.aimed) {
-      const aim = this.computeAim(u, m)
-      left = aim.dash
-      aimX = aim.x
-      aimZ = aim.z
+    const aim = a.aimed ? null : this.computeAim(u, m)
+    const aimX = aim ? aim.x : a.aimX
+    const aimZ = aim ? aim.z : a.aimZ
+    if (m.path === 'roll' && m.shape.type === 'line') {
+      // 体は動いていくが、範囲は転がり始めた所から描く
+      const x = aim ? u.x : a.x0
+      const z = aim ? u.z : a.z0
+      return { shape: { ...m.shape, outer: aim ? this.span(u, m.shape.outer) : a.span }, pose: { x, z, facing: u.facing, radius, aimX, aimZ } }
     }
+    const left = aim ? aim.dash : a.dashLeft
     let x = u.x + Math.cos(u.facing) * left
     let z = u.z + Math.sin(u.facing) * left
     const lim = this.data.rules.arenaRadius - radius
     const d = Math.hypot(x, z)
     if (d > lim) { x *= lim / d; z *= lim / d }
-    return { x, z, facing: u.facing, radius, aimX, aimZ }
+    return { shape: m.shape, pose: { x, z, facing: u.facing, radius, aimX, aimZ } }
+  }
+
+  /** 前へ転がれる長さ。戦場の端で止まる */
+  private span(u: Unit, max: number): number {
+    const lim = this.data.rules.arenaRadius - this.form(u).radius
+    const along = u.x * Math.cos(u.facing) + u.z * Math.sin(u.facing)
+    return clamp(Math.sqrt(Math.max(0, along * along + lim * lim - u.x * u.x - u.z * u.z)) - along, 0, max)
+  }
+
+  /** 向く先、狙う先。おとりに引きつけられている間は、おとりの方になる */
+  aimAt(u: Unit): { x: number; z: number; radius: number } | null {
+    const a = u.action
+    const t = a.type === 'move' && a.focus >= 0 && this.units[a.focus].hp > 0 ? this.units[a.focus] : this.target(u)
+    if (!t) return null
+    const lure = this.things.length ? this.things.find((w) => w.ownerId === t.id && w.team !== u.team && this.spec(w).lure) : undefined
+    return { x: (lure ?? t).x, z: (lure ?? t).z, radius: this.form(t).radius }
   }
 
   private computeAim(u: Unit, m: Move): { x: number; z: number; dash: number } {
-    const t = this.target(u)
+    const t = this.aimAt(u)
     const r = this.form(u).radius
-    const gap = t ? this.gap(u, t) : 0
-    const dash = m.dash ? clamp(gap - m.dash.stopGap, 0, m.dash.max) : 0
-    if (m.shape.type !== 'circle' || m.shape.at !== 'target') return { x: u.x, z: u.z, dash }
-    // 円の縁が相手の体に触れる所まで届けばよいので、中心は射程の端まで
-    const tr = t ? this.form(t).radius : 0
+    const far = t ? Math.hypot(t.x - u.x, t.z - u.z) : 0
+    const gap = t ? Math.max(0, far - r - t.radius) : 0
+    let dash = m.dash ? clamp(gap - m.dash.stopGap, 0, m.dash.max) : 0
+    // 通常技の踏み込みは、通れない物の手前で止まる。大技は突き破る
+    if (dash > 0 && m.kind === 'normal') dash = this.clearWay(u, dash)
+    if (!atTarget(m.shape)) return { x: u.x, z: u.z, dash }
+    // 範囲の縁が相手の体に触れる所まで届けばよいので、中心は射程の端まで
     const g = clamp(gap, m.shape.minRange ?? 0, m.shape.range ?? 0)
     const a = t ? Math.atan2(t.z - u.z, t.x - u.x) : u.facing
-    const d = r + g + tr
-    return { x: u.x + Math.cos(a) * d, z: u.z + Math.sin(a) * d, dash }
+    const d = r + g + (t ? t.radius : 0)
+    let x = u.x + Math.cos(a) * d
+    let z = u.z + Math.sin(a) * d
+    if (m.path === 'leap') {
+      // 体が落ちる技は、体が収まる所にしか落ちない
+      const lim = this.data.rules.arenaRadius - r
+      const from = Math.hypot(x, z)
+      if (from > lim) { x *= lim / from; z *= lim / from }
+    }
+    return { x, z, dash }
+  }
+
+  /** その向きへ、通れない物に当たらずに進める長さ */
+  private clearWay(u: Unit, max: number): number {
+    let best = max
+    const c = Math.cos(u.facing)
+    const s = Math.sin(u.facing)
+    for (const w of this.things) {
+      if (!this.bars(w, u)) continue
+      for (let d = 0; d < best; d += 4) {
+        if (this.toThing(w, u.x + c * d, u.z + s * d) < this.form(u).radius) { best = d; break }
+      }
+    }
+    return best
+  }
+
+  /** その物は、この個体の体を通さないか */
+  bars(w: Thing, u: Unit): boolean {
+    const solid = this.spec(w).solid
+    return solid === 'all' || (solid === 'foe' && w.team !== u.team)
+  }
+
+  /** 点から、物の縁までの距離。中なら負 */
+  toThing(w: Thing, x: number, z: number): number {
+    const p = this.spec(w)
+    const h = p.halfLength ?? 0
+    const c = Math.cos(w.angle) * h
+    const s = Math.sin(w.angle) * h
+    return segDist(x, z, w.x - c, w.z - s, w.x + c, w.z + s) - p.radius
   }
 
   /** inputs は個体の番号順。足りない分は無入力 */
@@ -140,8 +241,11 @@ export class Battle {
     for (const u of this.units) { u.px = u.x; u.pz = u.z; u.pfacing = u.facing }
     for (const u of this.units) if (u.hp > 0) this.readButtons(u, inputs[u.id] ?? NO_INPUT)
     for (const u of this.units) this.advance(u, inputs[u.id] ?? NO_INPUT)
+    this.stepBlows()
+    this.stepThings()
     this.resolveHits()
     this.separate()
+    this.blockBodies()
     for (const u of this.units) this.keepInArena(u)
     this.updateRanges(false)
     this.regen()
@@ -159,6 +263,7 @@ export class Battle {
       this.keepInArena(u)
     }
     this.shots = []
+    this.blows = []
   }
 
   private readButtons(u: Unit, input: Input): void {
@@ -172,7 +277,8 @@ export class Battle {
       else u.buffer = { button: 'move', moveId: id, age: 0 }
     }
     if (input.dodge) {
-      if (u.energy < this.data.rules.dodge.cost) this.events.push({ type: 'denied', unit: u.id, reason: 'energy', button: 'dodge' })
+      if (u.held > 0) this.events.push({ type: 'denied', unit: u.id, reason: 'held', button: 'dodge' })
+      else if (u.energy < this.dodgeOf(u).cost) this.events.push({ type: 'denied', unit: u.id, reason: 'energy', button: 'dodge' })
       else u.buffer = { button: 'dodge', age: 0 }
     }
   }
@@ -247,6 +353,8 @@ export class Battle {
   private advance(u: Unit, input: Input): void {
     if (u.freeze > 0) { u.freeze--; return }
     if (u.staggerGuard > 0) u.staggerGuard--
+    if (u.rush > 0) u.rush--
+    if (u.held > 0) { if (--u.held === 0) u.holdGuard = this.data.rules.holdGuard } else if (u.holdGuard > 0) u.holdGuard--
     if (u.hp <= 0) {
       if (u.action.type === 'down') u.action.t++
       this.applyKnock(u)
@@ -256,8 +364,10 @@ export class Battle {
       const t = this.nearestEnemy(u)
       if (t) u.targetId = t.id
     }
-    if (u.action.type === 'idle' && u.buffer) this.startBuffered(u, input)
-    if (u.buffer && ++u.buffer.age > this.data.rules.bufferTicks) u.buffer = null
+    if (u.buffer && (u.action.type === 'idle' || this.canChain(u))) this.startBuffered(u, input)
+    // 続けて跳べる型は、跳んでいる間に押した2回目を、着くまで覚えておく
+    const waiting = u.buffer?.button === 'dodge' && u.action.type === 'dodge' && u.action.n < (this.dodgeOf(u).chain ?? 1)
+    if (u.buffer && !waiting && ++u.buffer.age > this.data.rules.bufferTicks) u.buffer = null
 
     let moveScale = 1
     let turning = true
@@ -268,20 +378,10 @@ export class Battle {
       case 'move': {
         const m = this.move(a.moveId)
         moveScale = m.moveScale
-        if (!a.aimed && a.t >= m.windup - m.aimLock) {
-          // 固める直前に、一度だけ大きく向き直る。すばやい型は向ききり、鈍い型は背中を取られたまま
-          this.turn(u, input, this.data.rules.aimTurnTicks)
-          const aim = this.computeAim(u, m)
-          a.aimed = true
-          a.aimX = aim.x
-          a.aimZ = aim.z
-          a.dashLeft = aim.dash
-          a.dashPerTick = aim.dash / Math.max(1, m.windup - a.t)
-          // 固まる前に押されていた勢いも、ここで止める
-          if (m.kind === 'big') u.kx = u.kz = 0
-        }
+        const live = this.liveTicks(m)
+        if (!a.aimed && a.t >= m.windup - m.aimLock) this.lockAim(u, a, m, input)
         // 固めた後は動かない。描いた範囲と当たる範囲をずらさないため
-        if (a.aimed) { turning = false; if (a.t < m.windup + m.active) moveScale = 0 }
+        if (a.aimed) { turning = false; if (a.t < m.windup + live) moveScale = 0 }
         if (a.aimed && a.dashLeft > 0.001) {
           const d = Math.min(a.dashLeft, a.dashPerTick)
           u.x += Math.cos(u.facing) * d
@@ -289,26 +389,22 @@ export class Battle {
           a.dashLeft -= d
         }
         a.t++
-        if (a.t === m.windup + 1) {
-          a.dashLeft = 0
-          this.events.push({ type: 'active', unit: u.id, moveId: a.moveId })
-          if (m.shape.type === 'shot') this.fire(u, a.moveId, a.mult)
-        }
-        if (a.t >= this.totalTicks(m)) u.action = { type: 'idle' }
+        if (a.aimed) this.travel(u, a, m)
+        if (a.t === m.windup + 1) this.release(u, a, m)
+        if (a.chain && a.t >= m.windup + live) this.begin(u, m.next!, a.mult, a.focus)
+        else if (a.t >= m.windup + live + Math.ceil(m.recovery * (a.quick ? this.traitOf(u, m).quick!.recovery : 1))) u.action = { type: 'idle' }
         break
       }
       case 'dodge': {
-        const d = this.data.rules.dodge
+        const d = this.dodgeOf(u)
         moveScale = 0
         a.t++
-        if (a.t <= d.ticks) {
-          // 出だしを速く、終わりを遅く
-          const p = (n: number): number => 1 - (1 - n / d.ticks) ** 2
-          const s = (p(a.t) - p(a.t - 1)) * d.distance
+        if (a.t <= d.ticks && d.distance > 0) {
+          const s = ease(a.t, d.ticks) * d.distance
           u.x += a.dx * s
           u.z += a.dz * s
         }
-        if (a.t >= d.ticks + d.recovery) u.action = { type: 'idle' }
+        if (a.t >= d.ticks + (a.n > 1 ? d.tired ?? d.recovery : d.recovery)) u.action = { type: 'idle' }
         break
       }
       case 'stun':
@@ -324,9 +420,10 @@ export class Battle {
         return
     }
 
+    if (u.held > 0) moveScale = 0
     const len = Math.hypot(input.mx, input.mz)
     const k = len > 1 ? 1 / len : 1
-    const speed = this.form(u).stats.speed * moveScale * this.retreatScale(u, input)
+    const speed = this.form(u).stats.speed * moveScale * this.retreatScale(u, input) * this.footing(u)
     const wx = input.mx * k * speed
     const wz = input.mz * k * speed
     const dx = wx - u.vx
@@ -344,9 +441,166 @@ export class Battle {
     if (turning) this.turn(u, input)
   }
 
+  /** 足元とサブの特性による、歩く速さの倍率 */
+  footing(u: Unit): number {
+    let k = u.rush > 0 ? this.data.species[this.form(u).sub].trait.quick?.speed ?? 1 : 1
+    let slow = 1
+    for (const w of this.things) {
+      const p = this.spec(w)
+      if (p.slow !== undefined && w.team !== u.team && this.toThing(w, u.x, u.z) < 0) slow = Math.min(slow, p.slow)
+    }
+    return k * slow
+  }
+
+  /** 攻撃の範囲を固める。ここから先、範囲は動かない */
+  private lockAim(u: Unit, a: Acting, m: Move, input: Input): void {
+    // 固める直前に、一度だけ大きく向き直る。すばやい型は向ききり、鈍い型は背中を取られたまま
+    this.turn(u, input, this.data.rules.aimTurnTicks)
+    const aim = this.computeAim(u, m)
+    a.aimed = true
+    a.aimX = aim.x
+    a.aimZ = aim.z
+    a.x0 = u.x
+    a.z0 = u.z
+    a.dashLeft = aim.dash
+    a.dashPerTick = aim.dash / Math.max(1, m.windup - a.t)
+    if (m.path === 'roll' && m.shape.type === 'line') a.span = this.span(u, m.shape.outer)
+    if (m.path === 'behind') {
+      if (m.leave) this.leave(u, m.leave, u.x, u.z, u.facing, a.mult)
+      this.slipBehind(u, m)
+    }
+    // 固まる前に押されていた勢いも、ここで止める
+    if (m.kind === 'big') u.kx = u.kz = 0
+  }
+
+  /** 消えて、狙った相手の背後へ移る。戦場の端で背後が空いていなければ、横へ回る。遠すぎれば、手前までしか行けない */
+  private slipBehind(u: Unit, m: Move): void {
+    const t = this.target(u)
+    const r = this.form(u).radius
+    const lim = this.data.rules.arenaRadius - r
+    if (!t || this.gap(u, t) > (m.range ?? 0)) {
+      u.x += Math.cos(u.facing) * (m.range ?? 0)
+      u.z += Math.sin(u.facing) * (m.range ?? 0)
+      this.keepInArena(u)
+      return
+    }
+    const d = this.form(t).radius + r + 5
+    for (const off of BEHIND) {
+      const a = t.facing + Math.PI + (off / 180) * Math.PI
+      const x = t.x + Math.cos(a) * d
+      const z = t.z + Math.sin(a) * d
+      if (Math.hypot(x, z) > lim) continue
+      u.x = x
+      u.z = z
+      u.facing = Math.atan2(t.z - z, t.x - x)
+      break
+    }
+  }
+
+  /** 体ごと動く技の、いまの場所。時刻だけで決まるので、途中で止められてもずれない */
+  private travel(u: Unit, a: Acting, m: Move): void {
+    const from = m.windup - m.aimLock
+    const end = m.windup + this.liveTicks(m)
+    if (m.path === 'roll' && a.t > m.windup && a.t <= end) {
+      const d = a.span * ((a.t - m.windup) / m.active)
+      u.x = a.x0 + Math.cos(u.facing) * d
+      u.z = a.z0 + Math.sin(u.facing) * d
+    } else if (m.path === 'leap' && a.t <= m.windup) {
+      const p = (a.t - from) / m.aimLock
+      u.x = lerp(a.x0, a.aimX, p)
+      u.z = lerp(a.z0, a.aimZ, p)
+    } else if (m.path === 'loop' && m.shape.type === 'circle') {
+      // 何回も当てる技は当てながら、1回だけの技は当てる前に回る
+      const [t0, t1] = m.times ? [m.windup, end] : [from, m.windup]
+      if (a.t > t0 && a.t <= t1) {
+        const p = (a.t - t0) / (t1 - t0)
+        const rx = a.x0 - a.aimX
+        const rz = a.z0 - a.aimZ
+        const turn = Math.atan2(rz, rx) + TAU * (m.turns ?? 1) * p
+        const d = lerp(Math.hypot(rx, rz), m.shape.radius, Math.min(1, p * 4))
+        u.x = a.aimX + Math.cos(turn) * d
+        u.z = a.aimZ + Math.sin(turn) * d
+      }
+    }
+    if (m.away && a.t > end && a.t <= end + m.away.ticks) {
+      const s = ease(a.t - end, m.away.ticks) * m.away.dist
+      u.x -= Math.cos(u.facing) * s
+      u.z -= Math.sin(u.facing) * s
+    }
+  }
+
+  /** 当たり始める瞬間。弾や、体から離れる攻撃や、残す物は、ここで体から離れる */
+  private release(u: Unit, a: Acting, m: Move): void {
+    a.dashLeft = 0
+    this.events.push({ type: 'active', unit: u.id, moveId: a.moveId })
+    const { shape, pose } = this.strike(u)
+    const blow = { ownerId: u.id, team: u.team, moveId: a.moveId, active: m.active, t: 0, hit: [], serial: a.serial }
+    if (shape.type === 'shot') this.fire(u.id, u.team, a.moveId, a.mult, shape, pose, a.serial)
+    if (m.delay !== undefined) this.blows.push({ ...blow, id: this.nextBlow++, mult: a.mult, shape, pose, wait: m.delay, echo: false })
+    if (m.leave && m.path !== 'behind') {
+      const bar = shape.type === 'bar'
+      const on = atTarget(shape)
+      const ahead = on ? 0 : pose.radius + this.data.things[m.leave].radius
+      this.leave(u, m.leave, on ? pose.aimX : pose.x + Math.cos(pose.facing) * ahead, on ? pose.aimZ : pose.z + Math.sin(pose.facing) * ahead, pose.facing + (bar ? Math.PI / 2 : 0), a.mult)
+    }
+    const echo = this.traitOf(u, m).echo
+    if (echo) this.blows.push({ ...blow, id: this.nextBlow++, mult: a.mult * echo.power, ...farther(shape, pose, echo.step), wait: m.kind === 'big' ? echo.bigDelay : echo.delay, echo: true })
+  }
+
+  /** 物を置く。同じ側の同じ物が多すぎれば、古い物から消える */
+  private leave(u: Unit, kind: string, x: number, z: number, angle: number, mult: number): void {
+    const own = this.things.filter((w) => w.kind === kind && w.team === u.team)
+    if (own.length >= this.data.things[kind].max) this.things.splice(this.things.indexOf(own[0]), 1)
+    const id = this.nextThing++
+    this.things.push({ id, kind, ownerId: u.id, team: u.team, x, z, angle, t: 0, mult })
+    this.events.push({ type: 'place', id, kind, x, z })
+  }
+
+  private stepBlows(): void {
+    for (const w of this.blows) {
+      if (++w.t !== w.wait + 1) continue
+      this.events.push({ type: 'blow', id: w.id, moveId: w.moveId, x: w.pose.aimX, z: w.pose.aimZ })
+      if (w.shape.type === 'shot') this.fire(w.ownerId, w.team, w.moveId, w.mult, w.shape, w.pose, 0)
+    }
+  }
+
+  private stepThings(): void {
+    for (const w of this.things) {
+      w.t++
+      const gun = this.spec(w).shoots
+      if (!gun) continue
+      const n = (w.t - gun.first) / gun.every
+      const next = Math.max(0, Math.ceil(n))
+      if (next >= gun.times) continue
+      const left = gun.first + next * gun.every - w.t
+      if (left >= gun.lock) {
+        const t = this.nearestTo(w.x, w.z, w.team)
+        if (t) w.angle = Math.atan2(t.z - w.z, t.x - w.x)
+      } else if (left === 0) {
+        const shape = this.move(gun.move).shape
+        if (shape.type !== 'shot') continue
+        this.events.push({ type: 'shoot', id: w.id, kind: w.kind, x: w.x, z: w.z })
+        this.fire(w.ownerId, w.team, gun.move, w.mult, shape, { x: w.x, z: w.z, facing: w.angle, radius: this.spec(w).radius, aimX: w.x, aimZ: w.z }, 0)
+      }
+    }
+    this.things = this.things.filter((w) => w.t < this.spec(w).life)
+  }
+
+  /** その場所に一番近い、team の相手 */
+  private nearestTo(x: number, z: number, team: number): Unit | null {
+    let best: Unit | null = null
+    let least = Infinity
+    for (const o of this.units) {
+      if (o.team === team || o.hp <= 0) continue
+      const d = Math.hypot(o.x - x, o.z - z) - this.form(o).radius
+      if (d < least) { least = d; best = o }
+    }
+    return best
+  }
+
   /** ロック中の相手の方へ、型の速さで向きを変える。相手が居なければ、歩く向きへ */
   private turn(u: Unit, input: Input, ticks = 1): void {
-    const t = this.target(u)
+    const t = this.aimAt(u)
     const walking = Math.hypot(input.mx, input.mz) > 0.1
     const want = t ? Math.atan2(t.z - u.z, t.x - u.x) : walking ? Math.atan2(input.mz, input.mx) : u.facing
     const max = this.form(u).stats.turn * DT * ticks
@@ -371,18 +625,23 @@ export class Battle {
     u.kz *= this.data.rules.stagger.knockDecay
   }
 
+  /** 跳び終えた直後に、もう一度跳べるか */
+  private canChain(u: Unit): boolean {
+    const a = u.action
+    const d = this.dodgeOf(u)
+    return u.buffer?.button === 'dodge' && a.type === 'dodge' && a.n < (d.chain ?? 1) && a.t >= d.ticks
+  }
+
   private startBuffered(u: Unit, input: Input): void {
     const b = u.buffer!
     u.buffer = null
     if (b.button === 'dodge') {
-      const d = this.data.rules.dodge
-      if (u.energy < d.cost) return
+      const d = this.dodgeOf(u)
+      if (u.energy < d.cost || u.held > 0) return
       u.energy -= d.cost
-      let dx = input.mx
-      let dz = input.mz
-      let len = Math.hypot(dx, dz)
-      if (len < 0.15) { dx = -Math.cos(u.facing); dz = -Math.sin(u.facing); len = 1 }
-      u.action = { type: 'dodge', t: 0, dx: dx / len, dz: dz / len, x0: u.x, z0: u.z, just: false }
+      const way = this.dodgeWay(u, input, d)
+      u.action = { type: 'dodge', t: 0, dx: way.x, dz: way.z, x0: u.x, z0: u.z, just: false, n: u.action.type === 'dodge' ? u.action.n + 1 : 1 }
+      if (d.leave) this.leave(u, d.leave, u.x, u.z, u.facing, 1)
       this.events.push({ type: 'dodge', unit: u.id })
       return
     }
@@ -390,26 +649,79 @@ export class Battle {
     if (m.kind === 'big' && u.energy < m.cost) return
     const mult = this.energyMult(u.energy)
     u.energy = Math.max(0, u.energy - m.cost)
-    u.action = {
-      type: 'move', moveId: b.moveId, t: 0, mult, aimed: false, aimX: u.x, aimZ: u.z,
-      dashLeft: 0, dashPerTick: 0, hit: [], serial: this.nextSerial++,
-    }
-    this.events.push({ type: 'moveStart', unit: u.id, moveId: b.moveId })
+    this.begin(u, b.moveId, mult, -1)
   }
 
-  private fire(u: Unit, moveId: string, mult: number): void {
-    const s = this.move(moveId).shape
-    if (s.type !== 'shot') return
-    const dx = Math.cos(u.facing)
-    const dz = Math.sin(u.facing)
-    const r = this.form(u).radius
-    const x = u.x + dx * r
-    const z = u.z + dz * r
-    this.shots.push({ id: this.nextShot++, ownerId: u.id, team: u.team, moveId, mult, x, z, px: x, pz: z, dx, dz, left: s.range - s.radius, age: 0 })
+  /** 回避で動く向き。倒していなければ真後ろ。後ろへしか動けない型は、前へ倒した分を横へ逃がす */
+  private dodgeWay(u: Unit, input: Input, d: DodgeSpec): { x: number; z: number } {
+    let x = input.mx
+    let z = input.mz
+    if (Math.hypot(x, z) < 0.15) return { x: -Math.cos(u.facing), z: -Math.sin(u.facing) }
+    const t = d.back ? this.target(u) : null
+    if (t) {
+      const l = Math.hypot(t.x - u.x, t.z - u.z) || 1
+      const fx = (t.x - u.x) / l
+      const fz = (t.z - u.z) / l
+      const f = Math.max(0, x * fx + z * fz)
+      const len = Math.hypot(x, z)
+      x -= fx * f
+      z -= fz * f
+      // ほぼ真っすぐ前へ倒したときは、真後ろへ
+      if (Math.hypot(x, z) < len * 0.3) return { x: -fx, z: -fz }
+    }
+    const len = Math.hypot(x, z)
+    return { x: x / len, z: z / len }
+  }
+
+  /** 技を出し始める。focus は、続きの技が狙う相手 */
+  private begin(u: Unit, moveId: string, mult: number, focus: number): void {
+    u.action = {
+      type: 'move', moveId, t: 0, mult, aimed: false, aimX: u.x, aimZ: u.z,
+      dashLeft: 0, dashPerTick: 0, hit: [], serial: this.nextSerial++,
+      x0: u.x, z0: u.z, span: 0, part: 0, quick: false, chain: false, focus,
+    }
+    this.events.push({ type: 'moveStart', unit: u.id, moveId })
+  }
+
+  private fire(ownerId: number, team: number, moveId: string, mult: number, s: Extract<Shape, { type: 'shot' }>, pose: Pose, serial: number): void {
+    const n = s.count ?? 1
+    for (let i = 0; i < n; i++) {
+      const a = pose.facing + ((i - (n - 1) / 2) * (s.fan ?? 0) * Math.PI) / 180
+      const dx = Math.cos(a)
+      const dz = Math.sin(a)
+      const x = pose.x + dx * pose.radius
+      const z = pose.z + dz * pose.radius
+      this.shots.push({ id: this.nextShot++, ownerId, team, moveId, mult, x, z, px: x, pz: z, dx, dz, left: s.range - s.radius, age: 0, serial })
+    }
+  }
+
+  /** 体ごと空中や物陰に居て、何にも触れない間か */
+  away(u: Unit): boolean {
+    const a = u.action
+    if (a.type !== 'move' || !a.aimed) return false
+    const m = this.move(a.moveId)
+    if (m.path === 'leap') return a.t < m.windup
+    if (m.path === 'behind') return a.t < m.windup - m.aimLock / 2
+    return false
+  }
+
+  /** ほかの体も、通れない物も、すり抜ける間か */
+  private passes(u: Unit): boolean {
+    const a = u.action
+    if (a.type === 'dodge') return this.dodgeOf(u).distance > 0
+    if (a.type !== 'move' || !a.aimed) return false
+    const m = this.move(a.moveId)
+    return m.path !== undefined && a.t <= m.windup + this.liveTicks(m)
   }
 
   invulnerable(u: Unit): boolean {
-    return u.action.type === 'enter' || (u.action.type === 'dodge' && u.action.t <= this.data.rules.dodge.invuln)
+    return u.action.type === 'enter' || (u.action.type === 'dodge' && u.action.t <= this.dodgeOf(u).invuln) || this.away(u)
+  }
+
+  /** 踏ん張っている間か。傷は減り、ひるまず、押されず、縛られない */
+  braced(u: Unit): boolean {
+    const d = this.dodgeOf(u)
+    return u.action.type === 'dodge' && d.kind === 'brace' && u.action.t <= d.ticks
   }
 
   /**
@@ -417,11 +729,11 @@ export class Battle {
    * 動いた先ではなく、回避を始めた場所で見る。早めに外へ逃げた回避と、引きつけた回避を分けるため。
    * 1回の回避につき1度だけ。飛ぶ技は対象にしない(待つだけで得をしてしまう)
    */
-  private readsAttack(u: Unit, m: Move, pose: Pose): boolean {
-    const j = this.data.rules.dodge.just
+  private readsAttack(u: Unit, shape: Shape, pose: Pose): boolean {
+    const j = this.data.rules.just
     const a = u.action
     if (!j.on || a.type !== 'dodge' || a.just || a.t > j.ticks || !this.invulnerable(u)) return false
-    if (!shapeHits(m, pose, a.x0, a.z0, this.form(u).radius)) return false
+    if (distToShape(shape, pose, a.x0, a.z0) > this.form(u).radius) return false
     a.just = true
     u.energy = Math.min(this.data.rules.energy.max, u.energy + j.energy)
     return true
@@ -439,43 +751,62 @@ export class Battle {
     const a = u.action
     if (a.type !== 'move' || !a.aimed) return false
     const m = this.move(a.moveId)
-    return m.kind === 'big' && a.t <= m.windup + m.active
+    return m.kind === 'big' && a.t <= m.windup + this.liveTicks(m)
   }
 
-  private resolveHits(): void {
-    // 全員分を集めてから当てる。番号の若い方が有利にならないように
-    const found: { from: Unit; to: Unit; moveId: string; mult: number; dx: number; dz: number; direct: boolean }[] = []
+  /** この1ティックに、実際に当たる所をすべて挙げる */
+  private swings(): Swing[] {
+    const out: Swing[] = []
     for (const u of this.units) {
       const a = u.action
       if (a.type !== 'move' || u.hp <= 0 || u.freeze > 0) continue
       const m = this.move(a.moveId)
-      if (m.shape.type === 'shot' || a.t <= m.windup || a.t > m.windup + m.active) continue
-      const pose = this.strikePose(u)
+      if (m.delay !== undefined || a.t <= m.windup || a.t > m.windup + m.active) continue
+      if (m.times) {
+        const part = Math.floor(((a.t - m.windup - 1) * m.times) / m.active)
+        if (part !== a.part) { a.part = part; a.hit = [] }
+      }
+      const { shape, pose } = this.strike(u)
+      out.push({ from: u, team: u.team, moveId: a.moveId, m, shape: live(m, shape, (a.t - m.windup) / m.active, pose.radius), pose, hit: a.hit, mult: a.mult, direct: true })
+    }
+    for (const w of this.blows) {
+      if (w.t <= w.wait) continue
+      const m = this.move(w.moveId)
+      out.push({ from: this.units[w.ownerId], team: w.team, moveId: w.moveId, m, shape: live(m, w.shape, (w.t - w.wait) / w.active, w.pose.radius), pose: w.pose, hit: w.hit, mult: w.mult, direct: false })
+    }
+    this.blows = this.blows.filter((w) => w.t < w.wait + w.active)
+    return out.filter((s) => s.shape.type !== 'shot' && s.shape.type !== 'none')
+  }
+
+  private resolveHits(): void {
+    // 全員分を集めてから当てる。番号の若い方が有利にならないように
+    const found: Found[] = []
+    const broken = new Set<Thing>()
+    for (const s of this.swings()) {
       for (const o of this.units) {
         // 通常技は敵だけ、大技は味方同士でも当たる(設計書2章 群れとの戦い)
-        if (o === u || o.hp <= 0 || a.hit.includes(o.id)) continue
-        if (o.team === u.team && m.kind !== 'big') continue
-        if (o.team !== u.team && this.readsAttack(o, m, pose)) {
-          a.hit.push(o.id)
+        if (o === s.from || o.hp <= 0 || s.hit.includes(o.id)) continue
+        if (o.team === s.team && s.m.kind !== 'big') continue
+        if (o.team !== s.team && this.readsAttack(o, s.shape, s.pose)) {
+          s.hit.push(o.id)
           this.events.push({ type: 'evade', unit: o.id, just: true })
           continue
         }
-        if (!shapeHits(m, pose, o.x, o.z, this.form(o).radius)) continue
-        a.hit.push(o.id)
+        if (distToShape(s.shape, s.pose, o.x, o.z) > this.form(o).radius) continue
+        s.hit.push(o.id)
         if (this.invulnerable(o)) { this.events.push({ type: 'evade', unit: o.id, just: false }); continue }
-        const cx = m.shape.type === 'circle' ? (m.shape.at === 'target' ? a.aimX : u.x) : u.x
-        const cz = m.shape.type === 'circle' ? (m.shape.at === 'target' ? a.aimZ : u.z) : u.z
-        let dx = o.x - cx
-        let dz = o.z - cz
-        const l = Math.hypot(dx, dz)
-        if (l < 2) { dx = o.x - u.x; dz = o.z - u.z }
-        const n = Math.hypot(dx, dz) || 1
-        found.push({ from: u, to: o, moveId: a.moveId, mult: a.mult, dx: dx / n, dz: dz / n, direct: true })
+        found.push({ from: s.from, to: o, moveId: s.moveId, mult: s.mult, ...pushWay(s, o), direct: s.direct, serial: 0 })
+      }
+      for (const w of this.things) {
+        const p = this.spec(w)
+        if (w.team === s.team || p.lasting || (p.tough && s.m.kind !== 'big')) continue
+        if (this.touches(w, s.shape, s.pose)) broken.add(w)
       }
     }
     for (const s of this.shots) {
       const m = this.move(s.moveId)
       if (m.shape.type !== 'shot') continue
+      const size = m.shape.radius
       s.px = s.x
       s.pz = s.z
       const d = Math.min(s.left, m.shape.speed * DT)
@@ -483,44 +814,98 @@ export class Battle {
       s.z += s.dz * d
       s.left -= d
       s.age++
+      // 物の中から外へ撃つ弾は止めない
+      const wall = this.things.find((w) => this.stops(w, s.team) && this.toThing(w, s.x, s.z) <= size && (s.age > 1 ? this.toThing(w, s.px, s.pz) > size : this.toThing(w, s.px, s.pz) > 0))
+      if (wall) {
+        s.left = 0
+        this.events.push({ type: 'block', id: wall.id, kind: wall.kind, x: s.x, z: s.z })
+        const p = this.spec(wall)
+        if (wall.team !== s.team && !p.lasting && !p.tough) broken.add(wall)
+        continue
+      }
       for (const o of this.units) {
         if (o.hp <= 0 || o.team === s.team) continue
         // 1ティックで進んだ線分と体の距離
         const rx = o.x - s.px
         const rz = o.z - s.pz
         const f = clamp(rx * s.dx + rz * s.dz, 0, d)
-        if (Math.hypot(rx - s.dx * f, rz - s.dz * f) > m.shape.radius + this.form(o).radius) continue
+        if (Math.hypot(rx - s.dx * f, rz - s.dz * f) > size + this.form(o).radius) continue
         if (this.invulnerable(o)) { if (s.age % 4 === 1) this.events.push({ type: 'evade', unit: o.id, just: false }); continue }
-        found.push({ from: this.units[s.ownerId], to: o, moveId: s.moveId, mult: s.mult, dx: s.dx, dz: s.dz, direct: false })
+        found.push({ from: this.units[s.ownerId], to: o, moveId: s.moveId, mult: s.mult, dx: s.dx, dz: s.dz, direct: false, serial: s.serial })
         s.left = 0
         break
       }
     }
     this.shots = this.shots.filter((s) => s.left > 0.001)
-    for (const h of found) this.applyHit(h.from, h.to, h.moveId, h.mult, h.dx, h.dz, h.direct)
+    for (const w of broken) this.events.push({ type: 'break', id: w.id, kind: w.kind, x: w.x, z: w.z })
+    if (broken.size) this.things = this.things.filter((w) => !broken.has(w))
+    for (const h of found) this.applyHit(h)
   }
 
-  private applyHit(from: Unit, to: Unit, moveId: string, mult: number, dx: number, dz: number, direct: boolean): void {
+  /** その物は、その側の弾を止めるか */
+  private stops(w: Thing, team: number): boolean {
+    const s = this.spec(w).stops
+    return s === 'all' || (s === 'foe' && w.team !== team)
+  }
+
+  /** 範囲が、物に触れているか。壁は、長さに沿って調べる */
+  private touches(w: Thing, shape: Shape, pose: Pose): boolean {
+    const p = this.spec(w)
+    const h = p.halfLength ?? 0
+    const n = Math.ceil(h / p.radius)
+    for (let i = -n; i <= n; i++) {
+      const d = n === 0 ? 0 : (i / n) * h
+      if (distToShape(shape, pose, w.x + Math.cos(w.angle) * d, w.z + Math.sin(w.angle) * d) <= p.radius) return true
+    }
+    return false
+  }
+
+  private applyHit({ from, to, moveId, mult, dx, dz, direct, serial }: Found): void {
     if (to.hp <= 0) return
     const m = this.move(moveId)
-    const damage = m.power * mult * this.form(from).stats.power
+    const rules = this.data.rules
+    const trait = this.traitOf(from, m)
+    const braced = this.braced(to)
+    const damage = m.power * mult * this.form(from).stats.power * (braced ? this.dodgeOf(to).guard ?? 1 : 1)
     to.hp = Math.max(0, to.hp - damage)
     // 大技は、向きと範囲が固まった後は止まらない。描いた危険色の場所に必ず出る
-    const steady = this.committed(to)
-    const k = steady ? 0 : m.knock * this.knockScale(this.form(from), this.form(to)) * (1 - this.data.rules.stagger.knockDecay)
-    to.kx += dx * k
-    to.kz += dz * k
+    const steady = braced || this.committed(to)
+    if (!steady) {
+      const scale = this.knockScale(this.form(from), this.form(to))
+      // 引き寄せる技は、体が触れる所でちょうど止まる
+      const far = m.pull === undefined ? m.knock * scale * (trait.push ?? 1) : Math.min(m.pull, this.gap(from, to))
+      const k = far * (1 - rules.stagger.knockDecay)
+      to.kx += dx * k
+      to.kz += dz * k
+    }
     to.freeze = Math.max(to.freeze, m.hitstop)
     if (direct) from.freeze = Math.max(from.freeze, m.hitstop)
     const ko = to.hp <= 0
     if (ko) {
       to.action = { type: 'down', t: 0 }
       to.buffer = null
-    } else if (!steady && (to.staggerGuard === 0 || m.kind === 'big')) {
-      const stun: Action = { type: 'stun', t: 0, ticks: m.stun }
-      if (to.action.type !== 'stun' || to.action.ticks - to.action.t < m.stun) to.action = stun
-      to.vx = to.vz = 0
+    } else if (!steady) {
+      if (to.staggerGuard === 0 || m.kind === 'big') {
+        const stun: Action = { type: 'stun', t: 0, ticks: m.stun }
+        if (to.action.type !== 'stun' || to.action.ticks - to.action.t < m.stun) to.action = stun
+        to.vx = to.vz = 0
+      }
+      if (m.hold && to.holdGuard === 0) {
+        to.held = Math.max(to.held, m.hold)
+        this.events.push({ type: 'hold', unit: to.id })
+      }
     }
+    if (to.team !== from.team && from.hp > 0) {
+      const a = from.action
+      const own = a.type === 'move' && a.moveId === moveId && (direct || a.serial === serial) ? a : null
+      if (own && m.next && !steady && !ko) { own.chain = true; own.focus = to.id }
+      if (trait.quick) {
+        from.rush = trait.quick.ticks
+        if (own) own.quick = true
+      }
+      if (trait.leave) this.leave(from, trait.leave, to.x, to.z, 0, mult)
+    }
+    if (braced) this.events.push({ type: 'brace', unit: to.id })
     this.hits.push({ tick: this.tick, from: from.id, to: to.id, moveId, damage })
     this.events.push({ type: 'hit', from: from.id, to: to.id, moveId, damage, x: to.x - dx * this.form(to).radius, z: to.z - dz * this.form(to).radius, ko })
   }
@@ -534,9 +919,9 @@ export class Battle {
       for (let j = i + 1; j < this.units.length; j++) {
         const a = this.units[i]
         const b = this.units[j]
-        if (a.hp <= 0 || b.hp <= 0 || a.action.type === 'dodge' || b.action.type === 'dodge') continue
-        const sa = this.committed(a)
-        const sb = this.committed(b)
+        if (a.hp <= 0 || b.hp <= 0 || this.passes(a) || this.passes(b)) continue
+        const sa = this.committed(a) || this.braced(a)
+        const sb = this.committed(b) || this.braced(b)
         if (sa && sb) continue
         const ra = this.form(a).radius
         const rb = this.form(b).radius
@@ -552,6 +937,31 @@ export class Battle {
         a.z -= (dz / d) * over * wa
         b.x += (dx / d) * over * (1 - wa)
         b.z += (dz / d) * over * (1 - wa)
+      }
+    }
+  }
+
+  /** 通れない物から押し出す。技で体が動いている間は通す(範囲が固まった後にずれないように) */
+  private blockBodies(): void {
+    if (this.things.length === 0) return
+    for (const u of this.units) {
+      const a = u.action
+      if (u.hp <= 0 || this.passes(u) || (a.type === 'move' && a.aimed && a.t <= this.move(a.moveId).windup + this.liveTicks(this.move(a.moveId)))) continue
+      for (const w of this.things) {
+        if (!this.bars(w, u)) continue
+        const over = this.form(u).radius - this.toThing(w, u.x, u.z)
+        if (over <= 0) continue
+        const h = this.spec(w).halfLength ?? 0
+        const c = Math.cos(w.angle)
+        const s = Math.sin(w.angle)
+        const along = clamp((u.x - w.x) * c + (u.z - w.z) * s, -h, h)
+        let dx = u.x - w.x - c * along
+        let dz = u.z - w.z - s * along
+        const d = Math.hypot(dx, dz)
+        if (d < 0.001) { dx = -s; dz = c } else { dx /= d; dz /= d }
+        const k = Math.min(over, this.data.rules.pushMax)
+        u.x += dx * k
+        u.z += dz * k
       }
     }
   }

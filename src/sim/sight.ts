@@ -1,9 +1,8 @@
-import type { Unit } from './types.ts'
-import type { Pose } from './shapes.ts'
+import type { Pose, Shape, Unit } from './types.ts'
 import type { Battle } from './battle.ts'
 
-/** ある時刻の、1体の姿。busy はひるみ中、roll は回避中 */
-export interface Seen { x: number; z: number; moveId: string | null; t: number; serial: number; pose: Pose; busy: boolean; roll: boolean; energy: number }
+/** ある時刻の、1体の姿。shape と pose は技の範囲。busy はひるみ中か縛られている間、roll は回避中 */
+export interface Seen { x: number; z: number; moveId: string | null; t: number; serial: number; shape: Shape; pose: Pose; busy: boolean; roll: boolean; energy: number }
 
 const HISTORY = 64
 const shared = new WeakMap<Battle, Sight>()
@@ -50,6 +49,6 @@ function snap(b: Battle, u: Unit): Seen {
   return {
     x: u.x, z: u.z,
     moveId: move ? a.moveId : null, t: move ? a.t : 0, serial: move ? a.serial : 0,
-    pose: b.strikePose(u), busy: a.type === 'stun', roll: a.type === 'dodge', energy: u.energy,
+    ...b.strike(u), busy: a.type === 'stun' || u.held > 0, roll: a.type === 'dodge', energy: u.energy,
   }
 }

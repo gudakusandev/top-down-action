@@ -1,17 +1,22 @@
-import type { Move, Shape } from './types.ts'
-import { angleDiff } from './math.ts'
+import type { Move, Pose, Shape } from './types.ts'
+import { angleDiff, lerp } from './math.ts'
 
-/** 技を出す位置と向き。aimX/aimZ は狙う位置(at: target の円で使う) */
-export interface Pose { x: number; z: number; facing: number; radius: number; aimX: number; aimZ: number }
+export type { Pose } from './types.ts'
 
 /** 点から線分までの距離 */
-function segDist(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+export function segDist(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
   const dx = bx - ax
   const dz = bz - az
   const len = dx * dx + dz * dz
   const t = len === 0 ? 0 : Math.min(1, Math.max(0, ((px - ax) * dx + (pz - az) * dz) / len))
   return Math.hypot(px - ax - dx * t, pz - az - dz * t)
 }
+
+/** 輪が縮みきったときに残る、真ん中の半径 */
+export const CORE = 6
+
+/** 狙う位置に出す形か */
+export const atTarget = (s: Shape): s is Extract<Shape, { at: unknown }> => 'at' in s && s.at === 'target'
 
 /**
  * 当たる範囲の図形から点までの距離。中なら0。
@@ -46,6 +51,18 @@ export function distToShape(shape: Shape, pose: Pose, x: number, z: number): num
       const cz = shape.at === 'target' ? pose.aimZ : pose.z
       return Math.max(0, Math.hypot(x - cx, z - cz) - shape.radius)
     }
+    case 'bar': {
+      const ax = x - pose.aimX
+      const az = z - pose.aimZ
+      return Math.hypot(Math.max(0, Math.abs(ax * c + az * s) - shape.halfWidth), Math.max(0, Math.abs(-ax * s + az * c) - shape.halfLength))
+    }
+    case 'cluster': {
+      let best = Infinity
+      for (const [f, w] of shape.spots) best = Math.min(best, Math.hypot(x - pose.aimX - c * f + s * w, z - pose.aimZ - s * f - c * w))
+      return Math.max(0, best - shape.radius)
+    }
+    case 'ring':
+      return Math.max(0, Math.abs(Math.hypot(x - pose.aimX, z - pose.aimZ) - shape.radius) - shape.thick / 2)
     case 'shot': {
       // 飛ぶ技の通り道。AIの予測用
       const f = rx * c + rz * s
@@ -53,9 +70,55 @@ export function distToShape(shape: Shape, pose: Pose, x: number, z: number): num
       const df = Math.max(0, pose.radius - f, f - pose.radius - shape.range)
       return Math.hypot(df, Math.max(0, side - shape.radius))
     }
+    case 'none':
+      return Infinity
   }
 }
 
-export function shapeHits(move: Move, pose: Pose, x: number, z: number, radius: number): boolean {
-  return distToShape(move.shape, pose, x, z) <= radius
+/** 当たり始めてから p(0〜1)の時点で、実際に当たる所。描いた範囲の一部 */
+export function live(m: Move, shape: Shape, p: number, radius: number): Shape {
+  if (shape.type === 'ring') return { ...shape, radius: lerp(shape.radius, CORE, p) }
+  if (shape.type === 'line' && (m.grow || m.path === 'roll')) {
+    const outer = lerp(shape.inner, shape.outer, p)
+    // 転がる体は、通り過ぎた所には当たらない
+    return { ...shape, outer, inner: m.path === 'roll' ? Math.max(shape.inner - radius, outer - radius * 2 - 8) : shape.inner }
+  }
+  return shape
+}
+
+/** 描いた範囲の全体。輪は、縮む前の円の中すべてが危ない */
+export function whole(shape: Shape): Shape {
+  return shape.type === 'ring' ? { type: 'circle', at: 'target', radius: shape.radius + shape.thick / 2 } : shape
+}
+
+/** その場所に居続けると、当たり始めてから何ティック後に触れるか。触れなければ Infinity */
+export function contact(m: Move, shape: Shape, active: number, pose: Pose, x: number, z: number, radius: number): number {
+  if (distToShape(whole(shape), pose, x, z) > radius) return Infinity
+  if (shape.type === 'ring') {
+    const d = Math.hypot(x - pose.aimX, z - pose.aimZ) + radius + shape.thick / 2
+    return active * Math.max(0, Math.min(1, (shape.radius - d) / (shape.radius - CORE)))
+  }
+  if (shape.type === 'line' && (m.grow || m.path === 'roll')) {
+    const f = (x - pose.x) * Math.cos(pose.facing) + (z - pose.z) * Math.sin(pose.facing)
+    return active * Math.max(0, Math.min(1, (f - radius - pose.radius - shape.inner) / Math.max(1, shape.outer - shape.inner)))
+  }
+  return 0
+}
+
+/** 特性「伸ばす」で、少し遅れて出る続き。形を1段遠くへずらす */
+export function farther(shape: Shape, pose: Pose, step: number): { shape: Shape; pose: Pose } {
+  switch (shape.type) {
+    case 'arc':
+    case 'line':
+      return { shape: { ...shape, inner: shape.outer, outer: shape.outer + step }, pose }
+    case 'circle': {
+      if (shape.at === 'self') return { shape: { type: 'arc', inner: shape.radius - pose.radius, outer: shape.radius - pose.radius + step, halfAngle: 180 }, pose }
+      const d = shape.radius + step * 0.5
+      return { shape, pose: { ...pose, aimX: pose.aimX + Math.cos(pose.facing) * d, aimZ: pose.aimZ + Math.sin(pose.facing) * d } }
+    }
+    case 'shot':
+      return { shape: { ...shape, range: shape.range + step }, pose }
+    default:
+      return { shape, pose }
+  }
 }

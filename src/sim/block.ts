@@ -31,7 +31,8 @@ export function openShare(b: Battle, me: Unit, wall: boolean): number {
       // 触れているだけの相手の横は抜けられるので、少し小さく見る
       return Math.hypot(rx - dx * t, rz - dz * t) < (b.form(o).radius + r) * 0.95
     })
-    if (!shut) open++
+    const wall2 = shut || b.things.some((w) => b.bars(w, me) && [20, 40, 60, STEP_OUT].some((d) => b.toThing(w, me.x + dx * d, me.z + dz * d) < r * 0.95))
+    if (!wall2) open++
   }
   return open / DIRS
 }

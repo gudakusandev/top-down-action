@@ -85,7 +85,8 @@ export function runSwarm(data: GameData, a: Team, foes: Team, seed: number): Swa
     // 攻撃している数には、撃った弾がまだ飛んでいる敵も入れる
     const busy = new Set([...pack.filter((u) => u.action.type === 'move').map((u) => u.id), ...b.shots.filter((s) => s.team === 1).map((s) => s.ownerId)])
     attackers = Math.max(attackers, busy.size)
-    bigs = Math.max(bigs, acts.filter((v) => v.m.kind === 'big' && v.t <= v.m.windup + v.m.active).length)
+    const loose = b.blows.filter((w) => w.team === 1 && !w.echo && b.move(w.moveId).kind === 'big').length
+    bigs = Math.max(bigs, loose + acts.filter((v) => v.m.kind === 'big' && v.t <= v.m.windup + b.liveTicks(v.m)).length)
     const alive = me.hp > 0 && pack.length > 0
     if (alive && pack.length > 1) {
       seen++

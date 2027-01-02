@@ -87,9 +87,11 @@ export class Swarm {
   private pickBig(b: Battle, all: Unit[]): Unit | null {
     const busy = all.filter((u) => {
       const a = u.action
-      return a.type === 'move' && b.move(a.moveId).kind === 'big' && a.t <= b.move(a.moveId).windup + b.move(a.moveId).active
+      return a.type === 'move' && b.move(a.moveId).kind === 'big' && a.t <= b.move(a.moveId).windup + b.liveTicks(b.move(a.moveId))
     })
-    if (busy.length >= b.data.rules.swarm.bigs) return null
+    // 体から離れて、まだ当たりうる大技も数える
+    const loose = b.blows.filter((w) => w.team === this.team && !w.echo && b.move(w.moveId).kind === 'big').length
+    if (busy.length + loose >= b.data.rules.swarm.bigs) return null
     let best: Unit | null = null
     for (const u of all) {
       const p = this.posts.get(u.id)!
