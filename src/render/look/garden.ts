@@ -22,9 +22,9 @@ const GROUND = `
   vec2 away = q - flame.xz; float r = length(away); vec2 dir = -away / max(r, 1.0);
   float g1 = glow(r);
   // 戦場の中は1段おさえる。明るい黄土の上では、相手の細い橙の線が消える。縁で急に変えると、暗い円盤を置いたように見える
-  float rim = smoothstep(-90.0, 5.0, d);
+  float rim = smoothstep(-60.0, 5.0, d);
   float base = 1.6 + min(mix(4.9, 5.7, rim) * g1, 3.4 + rim * 2.0) - bars(away) * smoothstep(0.08, 0.3, g1);
-  float lv = base + (noise((q + dir * 3.0) / 12.0 + 90.0) - noise((q - dir * 3.0) / 12.0 + 90.0)) * 0.9 + (noise(q / 64.0 + 50.0) - 0.5) * 0.9 * (1.0 - g1);
+  float lv = base + (noise((q + dir * 3.0) / 12.0 + 90.0) - noise((q - dir * 3.0) / 12.0 + 90.0)) * mix(0.3, 0.9, smoothstep(0.15, 0.45, g1)) + (noise(q / 64.0 + 50.0) - 0.5) * 0.9 * (1.0 - g1);
   float most = rim > 0.0 ? 6.0 : 5.0;
   // ぬれた飛び石
   vec2 s = stoneAt(q);
@@ -36,7 +36,7 @@ const GROUND = `
     if (s.x > -4.5) lv += side > 0.25 ? 1.2 : side < -0.2 ? -1.1 : 0.0;
     // 水気のてり。灯りの側のぬれた所だけ、さざ波のように切れ切れの光を返す
     float wet = noise(q / vec2(26.0, 11.0) + float(at) * 9.0) + side * 0.4;
-    if (s.x < -7.0 && wet > 0.72 && noise(vec2(q.x / 9.0, q.y / 2.4) + 20.0) > 1.16 - wet * 0.62) { lv += wet > 0.98 ? 2.0 : 1.1; most = 7.0; }
+    if (s.x < -7.0 && wet > 0.72 && noise(vec2(q.x / 9.0, q.y / 2.4) + 20.0) > 1.16 - wet * 0.62) { lv += wet > 0.98 ? 2.0 : 1.1; most = 6.0; }
   } else if (s.x < 2.5) lv -= 1.5;
   else if (d < 0.0) {
     if (stoneAt(q + dir * (4.0 + 5.0 * (1.0 - g1))).x < 0.0) lv -= 1.2;
@@ -64,19 +64,19 @@ const GROUND = `
   // 縁石。戦場のふちを、切れ目なく1周する。体が止まる所がその内側の線。
   // 長さと太さを不ぞろいにして、細い橙や青緑の射程の線と見分ける
   float e = length(q) - R;
-  if (e > 0.0 && e < 9.0) {
+  if (e > 0.0 && e < 12.0) {
     const float N = 42.0;
     float t = atan(q.y, q.x) / 6.28319 * N, id = floor(t);
     #define END(i) ((i) + (hash(vec2(mod(i, N), 9.0)) - 0.5) * 0.7)
     if (t < END(id)) id -= 1.0; else if (t > END(id + 1.0)) id += 1.0;
-    float wide = 4.6 + 1.8 * hash(vec2(mod(id, N), 4.0)), gap = min(t - END(id), END(id + 1.0) - t) * 6.28319 * R / N;
-    if (e > wide) { lv -= 1.6; low = 1.0; }
-    else if (gap < 0.8) lv -= 1.2;
+    float wide = 5.4 + 1.8 * hash(vec2(mod(id, N), 4.0)), gap = min(t - END(id), END(id + 1.0) - t) * 6.28319 * R / N;
+    // 石の外は、灯籠のそばでも暗い溝にする。明るい草地と戦場が、ひと続きに見えないように
+    if (e > wide) { lv = min(lv - 1.6, 3.0); low = 1.0; }
     else {
-      // 内側の角だけが光を拾う。灯籠の側は火の色、遠い側は月の色
-      bool lip = e < 2.2;
-      if (lip && g1 + (mesh(q) - 0.5) * 0.1 < 0.34) { gl_FragColor = vec4(moonlit, 1.0); return; }
-      lv = max(base, 3.0) + (lip ? 2.0 : 0.7); most = 7.0;
+      // 内側の角だけが光を拾う。灯籠の側は火の色、遠い側は月の色。石の継ぎ目は1段だけ落とし、境目の線は切らない
+      bool lip = e < 3.0, seam = gap < 0.8;
+      if (lip && !seam && g1 + (mesh(q) - 0.5) * 0.1 < 0.34) { gl_FragColor = vec4(moonlit, 1.0); return; }
+      lv = max(base, 3.0) + (lip ? seam ? 1.0 : 2.0 : seam ? -1.2 : 0.7); most = 7.0;
     }
   }
   k = int(clamp(floor(lv + 0.5 + (mesh(q) - 0.5) * mix(0.45, 0.85, smoothstep(0.15, 0.4, g1))), low, most));`
@@ -85,19 +85,23 @@ const GROUND = `
 function gardenMaterial(p: Palette, flame: Flame, time: THREE.IUniform): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
-    // 最後の2色は、下駄の鼻緒の藍
+    // 最後の2色は、下駄の鼻緒と、月明かりの藍
     uniforms: { flame, time, g: { value: [...p.ground, p.species.stone[0], p.species.stone[1]].map(color) } },
     vertexShader: `attribute float tone; attribute float sway; varying vec3 vN; varying vec3 vW; varying float vT; uniform float time;
       void main(){
         vec3 w = position; vN = normal; vT = tone;
-        w.x += sin(time * 1.1 + w.x * 0.03 + w.z * 0.05) * sway;
+        // 細かなゆれの上に、左から右へ渡る風の波を重ねる。波の通る所は草がなびき、穂先がひとつ明るむ
+        float gust = pow(0.5 + 0.5 * sin(w.x * 0.017 + w.z * 0.009 - time * 1.25), 3.0);
+        w.x += (sin(time * 2.1 + w.x * 0.05 + w.z * 0.08) * 0.5 + gust * 2.6) * sway;
+        vT += gust * min(sway * 0.5, 0.8);
         vW = w; gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
       }`,
     fragmentShader: `uniform vec3 g[10]; varying vec3 vN; varying vec3 vW; varying float vT; ${LIGHT_GLSL}
       void main(){
         vec3 n = normalize(vN); vec3 l = flame.xyz - vW; float far = length(l.xz), f = glow(far);
         float to = dot(n, normalize(l));
-        float lv = 1.3 + vT + max(0.0, dot(n, MOON)) * 1.3 + f * 5.2 * max(0.0, to * 0.8 + 0.2);
+        // 灯りの弱い側ほど月明かりを強く当て、上と右の面を拾う。平らな暗い塊だと、何の道具か分からない
+        float lv = 1.3 + vT + max(0.0, dot(n, MOON)) * mix(2.4, 1.3, smoothstep(0.2, 0.45, f)) + f * 5.2 * max(0.0, to * 0.8 + 0.2);
         // 窓のすぐわきと、火袋をのせた台の上。灯籠が自分の火で照らされて見える
         lv += 3.0 * smoothstep(44.0, 24.0, far) * smoothstep(58.0, 66.0, vW.y) * smoothstep(122.0, 112.0, vW.y) * (1.0 + min(0.0, to));
         // 火袋の台が、竿の根もとに落とす影
@@ -105,6 +109,8 @@ function gardenMaterial(p: Palette, flame: Flame, time: THREE.IUniform): THREE.S
         // 明るい地面からの照り返し。立った面の下ほど明るい
         lv += f * f * 2.2 * (1.0 - abs(n.y)) * smoothstep(60.0, 0.0, vW.y);
         int k = vT > 9.0 ? (n.y > 0.3 ? 9 : 8) : int(clamp(floor(lv + 0.5), 1.0, 7.0));
+        // 灯りの届かない所の明るい面は、黄土でなく月の藍にする
+        if (f < 0.34 && k > 4 && vT < 9.0) k = k > 5 ? 9 : 8;
         vec3 col = g[0]; for (int i = 1; i < 10; i++) if (i == k) col = g[i];
         gl_FragColor = vec4(col, 1.0);
       }`,
@@ -162,8 +168,8 @@ function pieces(kind: PropKind): [THREE.BufferGeometry, number][] {
     case 'geta':
     case 'geta_over': // 脱いだままの1足。裏返すと、ただの箱に見えて下駄と分からない
       return [
-        [place(box(56, 7, 33), [0, 17, 0]), 1.9], ...[-28, 28].map((x): [THREE.BufferGeometry, number] => [place(prism(16.5, 16.5, 7, 12), [x, 17, 0]), 1.9]),
-        ...[-9, 0, 9].map((z): [THREE.BufferGeometry, number] => [place(box(74 - Math.abs(z), 0.4, 1.3), [0, 20.6, z]), 0.9]),
+        [place(box(56, 7, 33), [0, 17, 0]), 1.6], ...[-28, 28].map((x): [THREE.BufferGeometry, number] => [place(prism(16.5, 16.5, 7, 12), [x, 17, 0]), 1.6]),
+        ...[-9, 0, 9].map((z): [THREE.BufferGeometry, number] => [place(box(74 - Math.abs(z), 0.4, 1.3), [0, 20.6, z]), 0]),
         ...[-17, 17].map((x): [THREE.BufferGeometry, number] => [place(box(8, 14, 33), [x, 7, 0]), 0.2]),
         // 鼻緒は太く、木と違う色に。これが見えないと、ただの板に見える
         ...[-1, 1].map((d): [THREE.BufferGeometry, number] => [tube([[21, 21, 0], [7, 31, 7 * d], [-9, 31, 13 * d], [-20, 20, 15 * d]], 3.3), 10]),
@@ -174,11 +180,12 @@ function pieces(kind: PropKind): [THREE.BufferGeometry, number][] {
         ...Array.from({ length: 13 }, (_, i): [THREE.BufferGeometry, number] => { const a = ((i - 6) / 6) * 0.36; return [place(blade(96 - Math.abs(i - 6) * 3, 7, 7, -3, 0.5, 5), [-44, 8, a * 14], [0, Math.PI - a, 0]), i % 2 ? 1.4 : 0.3] }),
         ...[-46, -58].map((x): [THREE.BufferGeometry, number] => [place(prism(9, 9, 5, 9), [x, 8, 0], [0, 0, Math.PI / 2]), 2]),
       ]
-    case 'engawa':
+    case 'engawa': // 床を低くして、戦場の奥で戦う時に板の並びまで見えるようにする。高いと、柱の根もとしか画面に入らない
       return [
-        ...Array.from({ length: 6 }, (_, i): [THREE.BufferGeometry, number] => [place(box(900, 10, 19), [0, 138, -10 - i * 21]), i % 2 ? 0.5 : 1.5]),
-        [place(box(900, 16, 8), [0, 123, -6]), 0.2], [place(box(900, 130, 4), [0, 65, -60]), -1.5],
-        ...[-360, -120, 120, 360].flatMap((x): [THREE.BufferGeometry, number][] => [[place(box(20, 118, 20), [x, 62, -14]), 0.6], [place(prism(19, 23, 9, 9), [x, 4, -14]), 1]]),
+        // 板は戦場より暗くし、手前の角だけに月明かりを置く
+        ...Array.from({ length: 6 }, (_, i): [THREE.BufferGeometry, number] => [place(box(580, 6, 19), [0, 33, -12 - i * 21]), i % 2 ? 0.2 : -0.5]),
+        [place(box(580, 9, 3), [0, 31.5, -1]), 2], [place(box(580, 30, 4), [0, 15, -50]), -1.5],
+        ...[-270, -90, 90, 270].flatMap((x): [THREE.BufferGeometry, number][] => [[place(box(14, 26, 14), [x, 15, -12]), 0.8], [place(prism(13, 16, 6, 9), [x, 3, -12]), 1.2]]),
       ]
   }
 }
@@ -263,64 +270,69 @@ function bloomMaterial(p: Palette, flame: Flame): THREE.ShaderMaterial {
   })
 }
 
-/** 低い霧。灯りの届く所でだけ見える。濃さは2段。戦場の中へは流さない。地面がまだらになり、細い線も見えにくくなる */
+/** 戦場の外の草の根もとを流れる低い霧。濃さは2段。灯りの側は黄土、暗い側は月の藍。戦場の中へは流さない。地面がまだらになり、細い線も見えにくくなる */
 function fogMaterial(p: Palette, R: number, flame: Flame, time: THREE.IUniform): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
-    uniforms: { flame, time, col: { value: color(p.ground[7]) } },
-    vertexShader: 'varying vec2 vP; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: `uniform vec3 col; uniform float time; varying vec2 vP; const float ROW = ${ROW.toFixed(5)}; ${LIGHT_GLSL} ${STEP_GLSL}
+    uniforms: { flame, time, warm: { value: color(p.ground[7]) }, cool: { value: color(p.species.stone[1]) } },
+    // 見る向きへ浮かせて、画面の場所を変えずに、草や道具の根もとだけを霧に沈める
+    vertexShader: 'varying vec2 vP; void main(){ vP = position.xz; gl_Position = projectionMatrix * viewMatrix * vec4(position + vec3(0.0, 0.819, 0.574) * 14.0, 1.0); }',
+    fragmentShader: `uniform vec3 warm; uniform vec3 cool; uniform float time; varying vec2 vP; const float ROW = ${ROW.toFixed(5)}; ${LIGHT_GLSL} ${STEP_GLSL}
       float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
         return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
       void main(){
         vec2 s = vec2(2.0, 2.0 * ROW), q = (floor(vP / s) + 0.5) * s, away = q - flame.xz;
-        float n = noise(q / vec2(105.0, 21.0) + vec2(time * 0.05, 0.0)) * 0.7 + noise(q / vec2(38.0, 10.0) + vec2(time * 0.09, 40.0)) * 0.3 + (mesh(q / 2.0) - 0.5) * 0.06;
-        float v = n * (1.0 - 0.35 * bars(away)) * smoothstep(0.3, 0.75, glow(length(away))) * smoothstep(${R.toFixed(1)}, ${(R + 30).toFixed(1)}, length(q));
-        float a = v > 0.62 ? 0.2 : v > 0.52 ? 0.1 : 0.0;
-        if (a == 0.0) discard;
-        gl_FragColor = vec4(col, a);
+        float n = noise(q / vec2(130.0, 24.0) - vec2(time * 0.1, 0.0)) * 0.72 + noise(q / vec2(46.0, 9.0) - vec2(time * 0.36, 40.0)) * 0.28 + (mesh(q / 2.0) - 0.5) * 0.08;
+        float g = glow(length(away)), v = n * (1.0 - 0.35 * g * bars(away)) * smoothstep(${(R + 10).toFixed(1)}, ${(R + 70).toFixed(1)}, length(q));
+        if (v < 0.55) discard;
+        // 暗い側は薄く。濃いと外が戦場と同じ明るさになり、境目が弱まる
+        bool lit = g + (mesh(q / 2.0) - 0.5) * 0.2 > 0.5;
+        gl_FragColor = vec4(lit ? warm : cool, (v > 0.66 ? 2.0 : 1.0) * (lit ? 0.12 : 0.08));
       }`,
   })
 }
 
-/** 火のまわりの羽虫と、灯りの中を漂う粒。動きは全部シェーダーの中で決める */
-function specks(p: Palette, flame: Flame, time: THREE.IUniform): THREE.Points {
+/** 火のまわりの羽虫、灯りの中を漂う粒、月明かりの草むらを風に流れる粒。動きは全部シェーダーの中で決める */
+function specks(p: Palette, R: number, flame: Flame, time: THREE.IUniform): THREE.Points {
   const rng = makeRng(7)
-  const moths = 6
-  const dust = 54
-  const seed = new Float32Array((moths + dust) * 4)
-  for (let i = 0; i < moths + dust; i++) seed.set([rng(), rng(), rng(), i < moths ? 1 : 0], i * 4)
+  const kinds = [...Array<number>(6).fill(1), ...Array<number>(54).fill(0), ...Array<number>(70).fill(-1)]
   const g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((moths + dust) * 3), 3))
-  g.setAttribute('seed', new THREE.BufferAttribute(seed, 4))
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(kinds.length * 3), 3))
+  g.setAttribute('seed', new THREE.BufferAttribute(new Float32Array(kinds.flatMap((k) => [rng(), rng(), rng(), k])), 4))
   const points = new THREE.Points(g, new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
-    uniforms: { flame, time, cols: { value: [p.ground[6], p.ground[7], p.species.moon[3]].map(color) } },
-    vertexShader: `attribute vec4 seed; uniform vec4 flame; uniform float time; varying float vMoth; varying float vFlap; varying float vNear;
+    uniforms: { flame, time, cols: { value: [p.ground[6], p.ground[7], p.species.moon[3], p.species.stone[1], p.species.stone[2]].map(color) } },
+    vertexShader: `attribute vec4 seed; uniform vec4 flame; uniform vec3 cols[5]; uniform float time; varying float vMoth; varying float vFlap; varying vec3 vCol;
       void main(){
-        vMoth = seed.w; float t = time * (0.6 + seed.y * 0.9) + seed.x * 40.0; vec3 w; float size; float show = 1.0;
+        vMoth = seed.w; float t = time * (0.6 + seed.y * 0.9) + seed.x * 40.0; vec3 w; float size = seed.y < 0.35 ? 2.0 : 1.0; bool show = true;
         vFlap = step(0.5, fract(time * (5.0 + seed.z * 4.0)));
+        float a = seed.x * 6.28319;
         if (seed.w > 0.5) {
           float r = 26.0 + seed.y * 26.0 + 8.0 * sin(t * 1.7);
           w = flame.xyz + vec3(cos(t * 1.5) * r, sin(t * 2.3) * 17.0 + 8.0, sin(t * 1.5) * r * 0.9 + 10.0);
-          size = 3.0;
-        } else {
-          float a = seed.x * 6.28319, r = 30.0 + seed.y * 150.0;
+          size = 3.0; vCol = cols[2];
+        } else if (seed.w > -0.5) {
+          float r = 30.0 + seed.y * 150.0;
           w = vec3(flame.x + cos(a) * r + sin(t * 0.37) * 14.0, 8.0 + mod(seed.z * 90.0 + time * (1.5 + seed.y * 3.0), 90.0), flame.z + sin(a) * r + sin(t * 0.29 + 2.0) * 12.0);
-          size = seed.y < 0.35 ? 2.0 : 1.0;
-          show = step(-0.25, sin(t * 0.8));
+          show = sin(t * 0.8) > -0.25;
+          vCol = distance(w.xz, flame.xz) < 95.0 ? cols[1] : cols[0];
+        } else {
+          float r = ${R.toFixed(1)} + 20.0 + seed.y * 190.0, go = fract(time * (0.06 + seed.z * 0.05) + seed.x * 7.0);
+          w = vec3(cos(a) * r + (go - 0.5) * 120.0, 14.0 + seed.z * 30.0 + sin(t * 0.9) * 6.0, sin(a) * r + sin(t * 0.5) * 8.0);
+          // 戦場の上には出さない。細い線のそばの点は、記号に見える。灯りの側は、上の粒にまかせる
+          show = length(vec2(w.x, w.z - w.y * 0.7)) > ${(R + 12).toFixed(1)} && distance(w.xz, flame.xz) > 190.0 && sin(go * 3.14159) > 0.3;
+          vCol = sin(go * 3.14159) > 0.75 ? cols[4] : cols[3];
         }
-        vNear = 1.0 - smoothstep(40.0, 150.0, distance(w.xz, flame.xz));
-        gl_Position = show > 0.5 ? projectionMatrix * viewMatrix * vec4(w, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
+        gl_Position = show ? projectionMatrix * viewMatrix * vec4(w, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
         gl_PointSize = size;
       }`,
-    fragmentShader: `uniform vec3 cols[3]; varying float vMoth; varying float vFlap; varying float vNear;
+    fragmentShader: `varying float vMoth; varying float vFlap; varying vec3 vCol;
       void main(){
         vec2 c = floor(gl_PointCoord * 3.0);
         // 3画素の羽虫。羽を上げた形と、広げた形を切り替える
         if (vMoth > 0.5 && (vFlap > 0.5 ? (c.x == 1.0) != (c.y == 1.0) || c.y == 2.0 : c.y != 1.0)) discard;
-        gl_FragColor = vec4(vMoth > 0.5 ? cols[2] : vNear > 0.5 ? cols[1] : cols[0], 1.0);
+        gl_FragColor = vec4(vCol, 1.0);
       }`,
   }))
   points.frustumCulled = false
@@ -342,7 +354,7 @@ export function lampGarden(p: Palette, R: number, flame: Flame): Garden {
     return o
   }
 
-  const leaves = leafSpots(R).map(([x, z, rot], i) => mark(place(blade(15, 7.5, 0, 0, 0.45, 5), [x, 0.2, z], [0, rot, 0]), 0.9 + (i % 3) * 0.4))
+  const leaves = leafSpots(R).map(([x, z, rot], i) => mark(place(blade(15, 7.5, 0, 0, 0.45, 5), [x, 0.2, z], [0, rot, 0]), 0.5 + (i % 3) * 0.3))
   const flat = mat.clone()
   Object.assign(flat.uniforms, { flame, time })
   flat.depthWrite = false
@@ -368,8 +380,8 @@ export function lampGarden(p: Palette, R: number, flame: Flame): Garden {
   bloom.position.copy(flame.value)
   bloom.rotation.x = -Math.asin(1 / ROW)
 
-  add(new THREE.PlaneGeometry(760, 640).rotateX(-Math.PI / 2).translate(flame.value.x, 1, flame.value.z), fogMaterial(p, R, flame, time), ORDER.fog)
-  group.add(specks(p, flame, time))
+  add(new THREE.RingGeometry(R, R + 420, 48).rotateX(-Math.PI / 2), fogMaterial(p, R, flame, time), ORDER.fog)
+  group.add(specks(p, R, flame, time))
 
   return {
     group,

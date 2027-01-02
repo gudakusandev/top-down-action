@@ -45,10 +45,14 @@ export class LampSkin extends THREE.ShaderMaterial implements Skin {
           float g = glow(far);
           // 遠いほど光は真横から来るが、そのままだと上から見える面が全部暗くなるので、少し持ち上げる
           l.y = max(l.y, far * 0.5); l.z += far * 0.22;
+          l = normalize(l);
+          // 体の向こうから照らされる所でも、カメラを向いた面は暗い段に落とさない。顔と種の色が地面に沈むため
+          const vec3 EYE = vec3(0.0, 0.819, 0.574);
+          l += EYE * max(0.0, 0.42 - dot(l, EYE));
           float d = dot(n, normalize(l));
           int k = d > mix(0.84, 0.5, g) ? 2 : d > mix(0.22, -0.04, g) ? 1 : 0;
           // 月明かり。暗い側の縁が地面に沈まないようにする
-          if (k == 0 && dot(n, vec3(0.0, 0.819, 0.574)) < 0.5 && dot(n, MOON) > 0.3) k = 1;
+          if (k == 0 && dot(n, EYE) < 0.5 && dot(n, MOON) > 0.3) k = 1;
           vec3 col = k == 2 ? cols[2] : k == 1 ? cols[1] : cols[0];
           // 白い光りや赤い点滅の中でも、暗い側には種の色を残す。1色に塗りつぶすと、型も向きも分からなくなる
           gl_FragColor = vec4(mix(col, tint, tintAmount * (k == 2 ? 1.0 : k == 1 ? 0.76 : 0.5)), 1.0);

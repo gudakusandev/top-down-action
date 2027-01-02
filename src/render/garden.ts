@@ -40,9 +40,10 @@ export function tuftSpots(R: number): [number, number, number][] {
     const r = R + 14 + rng() ** 1.5 * 230
     const x = Math.cos(a) * r
     const z = Math.sin(a) * r
-    if (PROPS.some((p) => p.kind !== 'engawa' && Math.hypot(p.x - x, p.z - z) < 52) || z < -320) continue
-    // 画面の上へ伸びた先が、戦場の縁にかからない高さ
-    const edge = Math.abs(x) < R ? Math.sqrt(R * R - x * x) : 0
+    if (PROPS.some((p) => p.kind === 'engawa' ? x > p.x - 310 && z < p.z + 6 : Math.hypot(p.x - x, p.z - z) < 52)) continue
+    // 画面の上へ伸びた先や、横へ開いた葉が、戦場の縁にかからない高さ
+    const side = Math.max(0, Math.abs(x) - 30)
+    const edge = side < R ? Math.sqrt(R * R - side * side) : 0
     const room = z > 0 ? Math.max(0, (z - edge) / 0.7 - 4) : 90
     out.push([x, z, Math.min(90, room)])
   }

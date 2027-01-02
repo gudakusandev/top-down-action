@@ -9,12 +9,12 @@
   ],
   "props": [
     { "kind": "lantern", "x": -250, "z": -76, "rot": 0.26 },
-    { "kind": "pot", "x": 196, "z": -186, "rot": 0 },
+    { "kind": "pot", "x": 160, "z": -226, "rot": 0 },
     { "kind": "can", "x": -96, "z": -276, "rot": 0.5 },
     { "kind": "geta", "x": 266, "z": -14, "rot": 1.35 },
     { "kind": "geta_over", "x": 274, "z": 74, "rot": 0.7 },
-    { "kind": "broom", "x": -150, "z": 276, "rot": 0.34 },
-    { "kind": "engawa", "x": 120, "z": -340, "rot": 0 }
+    { "kind": "broom", "x": -92, "z": 252, "rot": 0.08 },
+    { "kind": "engawa", "x": 316, "z": -292, "rot": 0 }
   ],
   "leaves": { "count": 11, "seed": 5 },
   "tufts": { "count": 190, "seed": 11 }

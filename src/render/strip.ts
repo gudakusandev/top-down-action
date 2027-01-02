@@ -56,13 +56,14 @@ export class Strip {
     this.mesh.frustumCulled = false
     this.mesh.renderOrder = order
   }
-  /** from〜to は、内側(0)から外側(1)のどこまで塗るか */
-  set(pairs: Pairs, from = 0, to = 1): void {
+  /** from〜to は、内側(0)から外側(1)のどこまで塗るか。from は、帯の始まり(0)から終わり(1)の場所ごとに変えられる */
+  set(pairs: Pairs, from: number | ((k: number) => number) = 0, to = 1): void {
     const n = Math.min(MAX, pairs.length)
     for (let i = 0; i < n; i++) {
       const [ix, iz, ox, oz] = pairs[i]
-      this.pos[i * 6] = ix + (ox - ix) * from
-      this.pos[i * 6 + 2] = iz + (oz - iz) * from
+      const f = typeof from === 'number' ? from : from(i / (n - 1))
+      this.pos[i * 6] = ix + (ox - ix) * f
+      this.pos[i * 6 + 2] = iz + (oz - iz) * f
       this.pos[i * 6 + 3] = ix + (ox - ix) * to
       this.pos[i * 6 + 5] = iz + (oz - iz) * to
     }

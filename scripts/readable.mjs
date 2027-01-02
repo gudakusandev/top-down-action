@@ -26,12 +26,19 @@ const measure = async (name) => {
       return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s]
     }
     const mid = (a, q) => a.sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * q))]
-    const marks = (u) => [u.ringBack.mesh, u.ring.mesh, u.ringThrough.mesh, u.zone.mesh, u.danger.mesh, u.dangerFill.mesh, u.dangerEdge.line, u.swing.mesh, u.bigMark.mesh, u.just.mesh, ...u.edges]
+    const marks = (u) => [u.ringBack.mesh, u.ring.mesh, u.ringThrough.mesh, u.zone.mesh, u.edgeBack.mesh, u.danger.mesh, u.dangerFill.mesh, u.dangerEdge.line, u.swing.mesh, u.bigMark.mesh, u.just.mesh, ...u.edges]
     const parts = v.units.flatMap((u) => [u.body.group, ...marks(u)])
     const was = new Map(parts.map((o) => [o, o.visible]))
     const only = (...list) => { for (const o of parts) o.visible = list.includes(o) && was.get(o) }
+    // 影は地面の側に数えるので隠す。輪郭線は、体の面だけを測れるように分ける
     const shade = []
-    for (const u of v.units) u.body.group.traverse((o) => { if (o === u.body.contact || o.material?.uniforms?.slant) shade.push(o) })
+    const lines = []
+    for (const u of v.units) u.body.group.traverse((o) => {
+      if (o === u.body.contact || o.material === u.body.shadow) shade.push(o)
+      if (o.material === u.body.outline) lines.push(o)
+    })
+    if (!shade.length || !lines.length) throw new Error('影か輪郭線が見つからない')
+    const outline = (on) => { for (const o of lines) o.visible = on }
     for (const o of shade) { o.userData.was = o.visible; o.visible = false }
     only()
     const bare = shot()
@@ -59,7 +66,10 @@ const measure = async (name) => {
     const b = game.battle
     v.units.forEach((u, i) => {
       const who = `${b.units[i].team ? '敵' : '味方'}${b.form(b.units[i]).name}`
-      add(`${who} 体`, [u.body.group])
+      outline(false)
+      const face = add(`${who} 体`, [u.body.group])
+      outline(true)
+      if (face) add(`${who} 輪郭`, [u.body.group], face)
       add(`${who} 輪`, [u.ring.mesh])
       const now = ['near', 'mid', 'far'].indexOf(b.units[i].band)
       add(`${who} 線(今)`, [u.edges[now]])
@@ -80,7 +90,7 @@ const measure = async (name) => {
 }
 const out = await Promise.all(names.map(measure))
 await browser.close()
-const LIMIT = { 体: 22, 輪: 22, '線(今)': 14, '線(他)': 5, 大技の印: 12, 危険: 18 }
+const LIMIT = { 体: 22, 輪郭: 22, 輪: 22, '線(今)': 14, '線(他)': 5, 大技の印: 12, 危険: 18 }
 for (const [name, r] of out) {
   console.log(`\n■ ${name}  背景の明るさ 中央${r.ground.mid} 上位5%${r.ground.top5} 上位1%${r.ground.top1}  描画 庭${r.garden.calls}回/${r.garden.tris}三角 全体${r.full.calls}回/${r.full.tris}三角`)
   for (const q of r.rows) {

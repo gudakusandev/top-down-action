@@ -9,10 +9,13 @@ body { position: fixed; inset: 0; }
 #hud { position: absolute; inset: 0; pointer-events: none; font-size: calc(12px * var(--k)); }
 #pad { position: absolute; inset: 0; touch-action: none; }
 
-.bars { position: absolute; top: calc(10px * var(--k)); width: 33%; max-width: 300px; }
+.bars { position: absolute; top: calc(10px * var(--k)); width: 33%; max-width: 300px; isolation: isolate; }
+/* 画面の角からの暗がり。明るい灯籠や地面の上でも、名前と控えの印を読めるようにする */
+.bars::before { content: ""; position: absolute; z-index: -1; inset: calc(-10px * var(--k)) -30% calc(-44px * var(--k)) calc(-14px * var(--k)); background: radial-gradient(farthest-side at 0 0, rgb(var(--ink-rgb) / .72), rgb(var(--ink-rgb) / .5) 55%, transparent); }
+.bars.foe::before { scale: -1 1; }
 .bars.self { left: calc(14px * var(--k)); --team: var(--ally); }
 .bars.foe { right: calc(14px * var(--k)); --team: var(--enemy); }
-.bars .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; text-shadow: 0 1px 2px var(--ink); }
+.bars .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; text-shadow: 1px 0 var(--ink), -1px 0 var(--ink), 0 1px var(--ink), 0 -1px var(--ink), 0 0 4px var(--ink); }
 .bars.foe .head { flex-direction: row-reverse; }
 .bars .name { color: var(--team); font-weight: 700; }
 .bands { display: flex; gap: 3px; text-shadow: none; }
@@ -35,7 +38,8 @@ body { position: fixed; inset: 0; }
 .mark.huge { width: 1.45em; height: 1.2em; border-radius: 50% 50% 40% 40%; }
 .rest { display: flex; align-items: center; gap: 4px; min-height: 1.3em; margin-top: 4px; }
 .foe .rest { flex-direction: row-reverse; }
-.rest .out { box-shadow: 0 0 0 1.5px var(--team); }
+.rest .mark { box-shadow: 0 0 0 1px var(--ink); }
+.rest .out { box-shadow: 0 0 0 1.5px var(--team), 0 0 0 2.5px var(--ink); }
 .call { position: absolute; left: 50%; top: calc(58px * var(--k)); transform: translateX(-50%); padding: 2px 14px; border-radius: 99px; background: rgb(var(--ink-rgb) / .8); font-size: 1.15em; font-weight: 700; white-space: nowrap; }
 .call.self { color: var(--ally); } .call.foe { color: var(--enemy); }
 .arrow.danger::after { border-left-color: var(--danger); scale: 1.25; }
@@ -43,7 +47,7 @@ body { position: fixed; inset: 0; }
 .arrow::after { content: ""; position: absolute; left: -8px; top: -10px; border: 10px solid transparent; border-left: 16px solid var(--enemy); border-right: 0; }
 
 .pausebtn { position: absolute; left: 50%; top: calc(6px * var(--k)); width: 44px; height: 44px; margin-left: -22px; border: 0; background: none; z-index: 3; }
-.pausebtn::before, .pausebtn::after { content: ""; position: absolute; top: 13px; width: 5px; height: 18px; border-radius: 2px; background: var(--text); opacity: .75; }
+.pausebtn::before, .pausebtn::after { content: ""; position: absolute; top: 13px; width: 5px; height: 18px; border-radius: 2px; background: var(--text); opacity: .75; box-shadow: 0 0 0 1px var(--ink); }
 .pausebtn::before { left: 14px; } .pausebtn::after { right: 14px; }
 
 .stick { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: .35; }
@@ -61,10 +65,10 @@ body { position: fixed; inset: 0; }
 .btn.down { background: rgb(var(--text-rgb) / .85); color: var(--ink); }
 .btn.down .kind { color: var(--ink); }
 .btn-big, .btn-dodge { --c: 360deg; }
-.btn-big::before, .btn-dodge::before { content: ""; position: absolute; inset: -6px; border-radius: 50%; background: conic-gradient(var(--text) var(--c), transparent 0); opacity: .9;
+.btn-big::before, .btn-dodge::before { content: ""; position: absolute; inset: -6px; border-radius: 50%; background: conic-gradient(var(--text) var(--c), transparent 0); opacity: .6;
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px)); mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px)); }
 .btn.low { color: rgb(var(--text-rgb) / .5); border-color: rgb(var(--text-rgb) / .2); }
-.btn.low::before, .btn.short::before { opacity: .5; }
+.btn.low::before, .btn.short::before { opacity: .35; }
 .btn.short { color: rgb(var(--text-rgb) / .5); border-color: rgb(var(--text-rgb) / .2); }
 .btn.none { color: rgb(var(--text-rgb) / .35); border-color: rgb(var(--text-rgb) / .12); background: rgb(var(--ink-rgb) / .55); }
 .btn.none::before { display: none; }

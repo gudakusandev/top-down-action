@@ -38,9 +38,18 @@ export interface Skin extends THREE.Material {
   fade: number
 }
 
+/** 輪郭線に使う形。元の形の点をそのまま使い、2回重ねて描けるようにする */
+export function soften(g: THREE.BufferGeometry): THREE.InstancedBufferGeometry {
+  if (!g.getAttribute('soft')) smooth(g)
+  const out = new THREE.InstancedBufferGeometry()
+  out.setIndex(g.index)
+  for (const k of ['position', 'normal', 'soft']) out.setAttribute(k, g.getAttribute(k))
+  out.instanceCount = 1
+  return out
+}
+
 /** 角のある形でも輪郭線が割れないように、同じ場所の面の向きをならして持たせる */
-export function soften(g: THREE.BufferGeometry): THREE.BufferGeometry {
-  if (g.getAttribute('soft')) return g
+function smooth(g: THREE.BufferGeometry): void {
   const p = g.getAttribute('position')
   const n = g.getAttribute('normal')
   const at = new Map<string, THREE.Vector3[]>()
@@ -61,7 +70,6 @@ export function soften(g: THREE.BufferGeometry): THREE.BufferGeometry {
     v.normalize().toArray(out, i * 3)
   }
   g.setAttribute('soft', new THREE.BufferAttribute(out, 3))
-  return g
 }
 
 /** 地面に落ちる影。火の場所から外へ、形を押しつぶして描く。重なっても濃くならない。max は、高さ1あたりのずれの上限 */
@@ -69,7 +77,7 @@ export class CastShadow extends THREE.ShaderMaterial {
   constructor(c: THREE.Color, opacity: number, lamp: THREE.Vector3, max: number) {
     super({
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp,
+      stencilWrite: true, stencilRef: 1, stencilFunc: THREE.GreaterStencilFunc, stencilZPass: THREE.ReplaceStencilOp,
       uniforms: {
         col: { value: c.clone() }, opacity: { value: opacity },
         lamp: { value: new THREE.Vector4(lamp.x, lamp.y, lamp.z, max) },
@@ -88,32 +96,51 @@ export class CastShadow extends THREE.ShaderMaterial {
   }
 }
 
-/** 裏面を少し膨らませて描く輪郭線。1単位 = 1画素。形は soften を通しておく */
+/**
+ * 裏面を少し膨らませて描く輪郭線。1単位 = 1画素。形は soften を通しておく。
+ * 2つ目に描く分は暗い縁。ふだんは線の外に置き、色の線を、同じ色の足元の輪から離す。
+ * 大技の間は線の内に置く。赤い線は赤い範囲に溶けるので、体を縁だけで範囲から切り抜く。
+ */
 export class Outline extends THREE.ShaderMaterial {
-  constructor(holes: Holes) {
+  constructor(holes: Holes, ink: THREE.Color) {
     super({
       side: THREE.BackSide,
-      uniforms: { holes: { value: holes.list }, col: { value: new THREE.Color() }, width: { value: 1.2 } },
-      vertexShader: `uniform float width; attribute vec3 soft;
+      uniforms: { holes: { value: holes.list }, col: { value: new THREE.Color() }, width: { value: 1.2 }, ink: { value: ink }, inside: { value: false } },
+      vertexShader: `uniform float width; uniform bool inside; uniform vec3 col; uniform vec3 ink; attribute vec3 soft; varying vec3 vC;
         void main(){
+          bool rim = gl_InstanceID == 1;
+          vC = rim ? ink : col;
           vec4 p = modelViewMatrix * vec4(position, 1.0);
-          p.xyz += normalize(normalMatrix * soft) * width;
-          p.z -= 5.0;
+          p.xyz += normalize(normalMatrix * soft) * (!rim ? width : inside ? 1.2 : width + 1.4);
+          // 同じ画素にある地面の奥行き。縁は地面のすぐ上に置き、体にも線にも重ねず、地面の印だけを隠す
+          vec3 up = viewMatrix[1].xyz, o = viewMatrix[3].xyz;
+          float ground = o.z - dot(up.xy, p.xy - o.xy) / up.z;
+          p.z = !rim ? max(p.z - 5.0, ground + 0.6) : inside ? max(p.z - 4.0, ground + 0.9) : ground + 0.3;
           gl_Position = projectionMatrix * p;
         }`,
-      fragmentShader: `uniform vec3 col;
+      fragmentShader: `varying vec3 vC;
         ${HOLE_GLSL}
-        void main(){ if (holed()) discard; gl_FragColor = vec4(col, 1.0); }`,
+        void main(){ if (holed()) discard; gl_FragColor = vec4(vC, 1.0); }`,
     })
   }
-  set(c: THREE.Color, width: number): void {
+  set(c: THREE.Color, width: number, inside: boolean): void {
     ;(this.uniforms.col.value as THREE.Color).copy(c)
     this.uniforms.width.value = width
+    this.uniforms.inside.value = inside
   }
 }
 
 export const overlay = (c: THREE.Color | string, opacity = 1, through = false): THREE.MeshBasicMaterial =>
-  new THREE.MeshBasicMaterial({ color: c, opacity, transparent: true, depthWrite: false, depthTest: !through, side: THREE.DoubleSide })
+  new THREE.MeshBasicMaterial({ color: c, opacity, transparent: true, depthWrite: false, depthTest: !through, side: THREE.DoubleSide, forceSinglePass: true })
+
+/** 型抜きの番号。0: 地面 / 1: 影 / 2以上: 体(番号は体ごと)と足元 */
+export const FOOT = 255
+/** 足元の輪の下地。ほかの線が通らない所にする */
+export const footing = <T extends THREE.Material>(m: T): T =>
+  Object.assign(m, { stencilWrite: true, stencilRef: FOOT, stencilZPass: THREE.ReplaceStencilOp })
+/** 足元を避けて描く。射程の線が輪の中を横切り、気力と混ざらないようにする */
+export const around = <T extends THREE.Material>(m: T): T =>
+  Object.assign(m, { stencilWrite: true, stencilRef: 2, stencilFunc: THREE.GreaterStencilFunc })
 
 export const lineMat = (c: THREE.Color | string, opacity = 1): THREE.LineBasicMaterial =>
   new THREE.LineBasicMaterial({ color: c, opacity, transparent: true, depthWrite: false })
