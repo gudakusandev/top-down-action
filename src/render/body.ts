@@ -77,10 +77,10 @@ export class Body {
     this.marks = marks
     this.reach = Math.sqrt(form.radius / 14)
     this.outline = new Outline(this.holes, marks.ink)
-    const { lamp, max, cast, contact } = look.shadow
+    const { max, cast, contact } = look.shadow
     const [main, sub] = ramps(look.palette, form, bare)
     this.dark = { cast, contact }
-    this.shadow = new CastShadow(marks.ink, cast, lamp, max)
+    this.shadow = new CastShadow(marks.ink, cast, max)
     this.contact = new THREE.Mesh(new THREE.CircleGeometry(form.radius * 0.95, 24), overlay(marks.ink, contact))
     this.contact.rotation.x = -Math.PI / 2
     this.contact.renderOrder = 1.2

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { LIGHT_GLSL, LIGHTS } from './lights.ts'
 
 // 色はデータの値をそのまま画面に出す(自動の色変換は切る)
 THREE.ColorManagement.enabled = false
@@ -78,23 +79,25 @@ function smooth(g: THREE.BufferGeometry): void {
   g.setAttribute('soft', new THREE.BufferAttribute(out, 3))
 }
 
-/** 地面に落ちる影。火の場所から外へ、形を押しつぶして描く。重なっても濃くならない。max は、高さ1あたりのずれの上限 */
+/** 地面に落ちる影。灯りから外へ、形を押しつぶして描く。重なっても濃くならない。max は、高さ1あたりのずれの上限。
+ * rooted: いくつもの物を1つにまとめた形。物ごとの置き場所を root に持たせ、物ごとに影の向きを決める */
 export class CastShadow extends THREE.ShaderMaterial {
-  constructor(c: THREE.Color, opacity: number, lamp: THREE.Vector3, max: number) {
+  constructor(c: THREE.Color, opacity: number, max: number, rooted = false) {
     super({
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
       stencilWrite: true, stencilRef: 1, stencilFunc: THREE.GreaterStencilFunc, stencilZPass: THREE.ReplaceStencilOp,
       uniforms: {
         col: { value: c.clone() }, opacity: { value: opacity },
-        lamp: { value: new THREE.Vector4(lamp.x, lamp.y, lamp.z, max) },
+        most: { value: max }, ...LIGHTS.uniforms,
       },
-      vertexShader: `uniform vec4 lamp;
+      vertexShader: `uniform float most; ${rooted ? 'attribute vec2 root;' : ''} ${LIGHT_GLSL}
         void main(){
+          vec4 lamp = mixed(${rooted ? 'root' : 'modelMatrix[3].xz'});
           vec4 w = modelMatrix * vec4(position, 1.0);
           // 火から遠いほど、影は長く倒れる。高さ26(中型の頭)より上の影は詰める。高く上げた手の影が体から離れると、地面の穴に見える
           float h = max(w.y, 0.0);
           vec2 away = w.xz - lamp.xz; float far = length(away);
-          w.xz += away / max(far, 1.0) * min(far / lamp.y, lamp.w) * (min(h, 26.0) + max(h - 26.0, 0.0) * 0.3);
+          w.xz += away / max(far, 1.0) * min(far / lamp.y, most) * (min(h, 26.0) + max(h - 26.0, 0.0) * 0.3);
           w.y = 0.0;
           gl_Position = projectionMatrix * viewMatrix * w;
         }`,

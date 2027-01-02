@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { Kit, Sway } from '../figure.ts'
-import { FLAME } from '../garden.ts'
+import { LIGHTS } from '../lights.ts'
 import { CastShadow, FOOT, Outline } from '../materials.ts'
 import type { Skin } from '../materials.ts'
 import type { Species } from './look.ts'
@@ -95,7 +95,7 @@ export function eyes(k: Kit, shine: THREE.Material, { at, r, side, size, slant =
     face.quaternion.setFromRotationMatrix(axes.makeBasis(ahead, above.crossVectors(across, ahead), across)).premultiply(undo.invert())
     beak?.position.copy(ahead.applyQuaternion(undo)).multiply(head.scale).add(head.position)
     const { x: px, z: pz } = k.root.parent!.position
-    spark.set(FLAME.x - px, 0, FLAME.z - pz).normalize().multiplyScalar(0.5).setY(0.72)
+    LIGHTS.toward(px, pz, spark).multiplyScalar(0.5).setY(0.72)
     glint.position.copy(spark).applyQuaternion(undo).applyQuaternion(back.copy(face.quaternion).invert()).multiplyScalar(size / r[0])
   }
 }

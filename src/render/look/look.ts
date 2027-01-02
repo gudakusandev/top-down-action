@@ -22,8 +22,8 @@ export const ramps = (p: Palette, form: Form, bare: boolean): [string[], string[
   return [of(form.main), of(form.sub)]
 }
 
-/** 体の影。火の場所 lamp から外へ倒れる。max: 高さ1あたりのずれの上限 / cast: 落ちる影の濃さ / contact: 足元の丸い影の濃さ */
-export interface ShadowStyle { lamp: THREE.Vector3; max: number; cast: number; contact: number }
+/** 体の影。灯りから外へ倒れる。max: 高さ1あたりのずれの上限 / cast: 落ちる影の濃さ / contact: 足元の丸い影の濃さ */
+export interface ShadowStyle { max: number; cast: number; contact: number }
 
 /**
  * 画風。色、材質、体の形、庭の見せ方だけを決める。動き、地面の印(輪、線、危険色)、当たり判定は持たない。

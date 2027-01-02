@@ -86,12 +86,12 @@ class ThingView {
     this.angle = w.angle
     this.hp = w.hp
     this.mood = { time: w.id * 1.7, age: w.t / 60, aim: w.angle, charge: 0, kick: 0, worn: 0, stir: 0 }
-    const { lamp, max, cast, contact } = look.shadow
+    const { max, cast, contact } = look.shadow
     this.cast = cast
     // 輪郭は暗い色にする。体の輪郭は敵味方の色なので、体と物を見分けられる
     this.outline = new Outline(this.holes, marks.ink)
     this.outline.set(marks.ink, 1.1, false)
-    this.shadow = new CastShadow(marks.ink, cast, lamp, max)
+    this.shadow = new CastShadow(marks.ink, cast, max)
     const inner = new THREE.Group()
     this.shell.add(inner)
     const kit = new Kit(inner, (ramp) => look.skin(ramp, this.holes), ...tonesOf(look.palette, w.kind), marks.ink, this.outline, this.shadow)

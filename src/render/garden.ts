@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import layout from '../../data/garden.json' with { type: 'json' }
 import { makeRng } from '../sim/math.ts'
+import { FLAME_Y } from './lights.ts'
 import { ROW, color } from './materials.ts'
 import type { Palette } from './look/look.ts'
 
@@ -23,7 +24,7 @@ export interface Spot { kind: PropKind; x: number; z: number; rot: number }
 export const PROPS = layout.props as Spot[]
 export const STONES = layout.stones
 /** 石灯籠の火の場所 */
-export const FLAME = ((): THREE.Vector3 => { const l = PROPS.find((p) => p.kind === 'lantern')!; return new THREE.Vector3(l.x, 92, l.z) })()
+export const FLAME = ((): THREE.Vector3 => { const l = PROPS.find((p) => p.kind === 'lantern')!; return new THREE.Vector3(l.x, FLAME_Y, l.z) })()
 
 /** 面ごとに平らな陰にする */
 export const faceted = (g: THREE.BufferGeometry): THREE.BufferGeometry => { const f = g.toNonIndexed(); g.dispose(); f.computeVertexNormals(); return f }
