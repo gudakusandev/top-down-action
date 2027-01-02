@@ -12,12 +12,28 @@ const OWN = [0.1, 0.18, 0.16, 0.26]
 const FOE = [0.36, 0.54, 0.46, 0.64]
 /** 特性で遅れて出る、通常技の続き。危険色は大技だけのものなので、敵味方の色で薄く出す */
 const SOFT = [0.14, 0.2, 0.14, 0.2]
+/** 気力が足りない技の続きは、さらにこの割合まで薄くする */
+const FAINT = 0.4
+
+/** 体から先がこれより短い技は、範囲が体の下に隠れる。太い縁を、体の上にも通して描く */
+const SHORT = 40
+/** 自分の体の半径に足す長さ。[これより小さい範囲は体の下、これより小さい範囲は足元の輪の下] に隠れる */
+const UNDER = [6, 12]
+/** 隠れる範囲の、太い縁(画素) */
+const RIM = 2
+
+/** 範囲の大きさ。体の下に隠れるかを見る。長く伸びる技と、体を囲む技は隠れない */
+function span(s: Shape): number {
+  if (s.type === 'circle' || s.type === 'cluster') return s.radius
+  if (s.type === 'bar') return s.halfLength
+  return (s.type === 'line' || s.type === 'arc') && s.outer <= SHORT ? 0 : Infinity
+}
 
 /** 縮む輪の中は、輪が届くまで当たらない。塗りをここまで薄くして、輪と切れ目を目立たせる */
 const INSIDE = 0.3
 
 /** これから当たる所。t: 構え始めてからの時間 / hit: 当たり始める時間 */
-export interface Zone { m: Move; shape: Shape; pose: Pose; radius: number; team: number; t: number; hit: number; active: number; aimed: boolean }
+export interface Zone { m: Move; shape: Shape; pose: Pose; radius: number; team: number; t: number; hit: number; active: number; aimed: boolean; faint?: boolean }
 
 /** いま地面に描くべき範囲を、すべて挙げる。大技は構え始めから、体を離れた攻撃は当たり終わるまで */
 export function zones(b: Battle): Zone[] {
@@ -36,7 +52,7 @@ export function zones(b: Battle): Zone[] {
   }
   for (const w of b.blows) {
     const m = b.move(w.moveId)
-    if (w.shape.type !== 'shot') out.push({ m, shape: w.shape, pose: w.pose, radius: w.pose.radius, team: w.team, t: m.windup + w.t, hit: m.windup + w.wait, active: w.active, aimed: true })
+    if (w.shape.type !== 'shot') out.push({ m, shape: w.shape, pose: w.pose, radius: w.pose.radius, team: w.team, t: m.windup + w.t, hit: m.windup + w.wait, active: w.active, aimed: true, faint: b.isFaint(w.serial) })
   }
   return out
 }
@@ -47,14 +63,16 @@ class Mark {
   fill: Strip
   front: Strip
   edge: Edge
+  over: Strip
   constructor(scene: THREE.Scene, c: Marks) {
     this.area = new Strip(overlay(c.danger, 0.3), 6)
     this.fill = new Strip(overlay(c.danger, 0.5), 7)
     this.front = new Strip(overlay(c.text, 0.8), 8.2)
     this.edge = new Edge(lineMat(c.danger), 8)
+    this.over = new Strip(overlay(c.danger), 8.3)
     scene.add(...this.all)
   }
-  get all(): THREE.Object3D[] { return [this.area.mesh, this.fill.mesh, this.front.mesh, this.edge.line] }
+  get all(): THREE.Object3D[] { return [this.area.mesh, this.fill.mesh, this.front.mesh, this.edge.line, this.over.mesh] }
   hide(): void { for (const o of this.all) o.visible = false }
 }
 
@@ -76,6 +94,7 @@ export class DangerMarks {
       if (!parts.length) return
       const ours = z.team === self.team
       const big = z.m.kind === 'big'
+      const dim = z.faint ? FAINT : 1
       const ring = z.shape.type === 'ring' ? z.shape : null
       const tone = big ? c.danger : ours ? c.ally : c.enemy
       const [base0, fill0, base1, fill1] = !big ? SOFT : ours ? OWN : FOE
@@ -90,13 +109,13 @@ export class DangerMarks {
       v.area.set(pairs)
       v.area.mesh.material.color.copy(tone)
       // 当たった後の赤は、次の動きの邪魔になるので薄くする
-      v.area.mesh.material.opacity = (z.aimed ? base1 : base0) * (ring ? INSIDE : on && !now ? 0.6 : 1)
+      v.area.mesh.material.opacity = (z.aimed ? base1 : base0) * dim * (ring ? INSIDE : on && !now ? 0.6 : 1)
       v.area.mesh.visible = true
       if (!on) {
         // 満ちるのは、初めに当たる所。輪は、縮み始める縁だけ
         v.fill.set(ring ? ringPairs(ring, z.pose) : pairs, 0, clamp(z.t / Math.max(1, z.hit - b.data.rules.just.ticks), 0.02, 1))
         v.fill.mesh.material.color.copy(tone)
-        v.fill.mesh.material.opacity = z.aimed ? fill1 : fill0
+        v.fill.mesh.material.opacity = (z.aimed ? fill1 : fill0) * dim
         v.fill.mesh.visible = true
       }
       // 縁の色で、だれの技かを分ける。自分の範囲は自分の色、相手の範囲は赤で、よける時に白く光る
@@ -104,7 +123,15 @@ export class DangerMarks {
       const rim = white ? c.text : ours ? c.ally : tone
       v.edge.set(rest)
       v.edge.line.material.color.copy(rim)
+      v.edge.line.material.opacity = dim
       v.edge.line.visible = true
+      const hid = span(z.shape) - b.form(self).radius
+      if (big && !ours && !on && hid < UNDER[1]) {
+        v.over.rim(outline(z.shape, z.pose), RIM)
+        v.over.mesh.material.color.copy(rim)
+        v.over.mesh.material.depthTest = hid >= UNDER[0]
+        v.over.mesh.visible = true
+      }
       if (ring) v.front.set(now?.type === 'ring' ? ringPairs(now, z.pose) : ringFrame(ring, z.pose, z.t / z.hit))
       else if (now?.type === 'line' && z.m.grow) v.front.set(join(shapeParts({ ...now, inner: Math.max(now.inner, now.outer - 7) }, z.pose)))
       v.front.mesh.visible = ring !== null || (now !== null && z.m.grow !== undefined)
@@ -113,6 +140,10 @@ export class DangerMarks {
     })
   }
 }
+
+/** 縁を取るための形。横長の帯は真ん中で2つに分かれているので、1つの四角に直す */
+const outline = (s: Shape, p: Pose): Pairs[] =>
+  s.type === 'bar' ? shapeParts({ type: 'line', inner: -s.halfWidth, outer: s.halfWidth, halfWidth: s.halfLength }, { ...p, x: p.aimX, z: p.aimZ, radius: 0 }) : shapeParts(s, p)
 
 type Ring = Extract<Shape, { type: 'ring' }>
 

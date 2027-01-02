@@ -173,21 +173,25 @@ export class Game {
       case 'moveStart': {
         const m = b.move(e.moveId)
         if (m.kind === 'big') this.sfx.charge(pan(e.unit), m)
-        else if (m.shape.type !== 'shot') this.sfx.swing(pan(e.unit))
+        else if (m.shape.type !== 'shot') {
+          const a = b.units[e.unit].action
+          this.sfx.swing(pan(e.unit), a.type === 'move' && b.isFaint(a.serial))
+        }
         break
       }
       case 'active': {
         const m = b.move(e.moveId)
         if (m.kind === 'big') this.sfx.release(pan(e.unit), m)
-        else if (m.shape.type === 'shot') this.sfx.shoot(pan(e.unit))
+        else if (m.shape.type === 'shot') this.sfx.shoot(pan(e.unit), e.faint)
         break
       }
       case 'blow': {
-        if (b.blows.find((w) => w.id === e.id)?.echo) this.sfx.echo(at(e.x))
+        const w = b.blows.find((o) => o.id === e.id)
+        if (w?.echo) this.sfx.echo(at(e.x), b.isFaint(w.serial))
         else this.sfx.burst(at(e.x), b.move(e.moveId))
         break
       }
-      case 'hit': this.sfx.hit(pan(e.to), b.move(e.moveId).kind === 'big'); break
+      case 'hit': this.sfx.hit(pan(e.to), b.move(e.moveId).kind === 'big', e.faint); break
       case 'brace': this.sfx.brace(pan(e.unit)); break
       case 'hold': this.sfx.hold(pan(e.unit)); break
       case 'place': this.sfx.place(at(e.x), b.data.things[e.kind]); break

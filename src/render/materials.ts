@@ -57,21 +57,22 @@ export function soften(g: THREE.BufferGeometry): THREE.InstancedBufferGeometry {
 function smooth(g: THREE.BufferGeometry): void {
   const p = g.getAttribute('position')
   const n = g.getAttribute('normal')
-  const at = new Map<string, THREE.Vector3[]>()
-  const keys: string[] = []
+  const at = new Map<number, THREE.Vector3[]>()
+  const lists: THREE.Vector3[][] = []
   const v = new THREE.Vector3()
   for (let i = 0; i < p.count; i++) {
-    const key = [p.getX(i), p.getY(i), p.getZ(i)].map((c) => Math.round(c * 100)).join()
-    keys.push(key)
+    // 場所を100分の1の細かさで数え、3つの数を1つの鍵にまとめる(±655 まで重ならない)
+    const key = ((Math.round(p.getX(i) * 100) + 65536) * 131072 + Math.round(p.getY(i) * 100) + 65536) * 131072 + Math.round(p.getZ(i) * 100) + 65536
+    let list = at.get(key)
+    if (!list) at.set(key, list = [])
+    lists.push(list)
     v.fromBufferAttribute(n, i)
-    const list = at.get(key) ?? []
     if (!list.some((o) => o.dot(v) > 0.99)) list.push(v.clone())
-    at.set(key, list)
   }
   const out = new Float32Array(p.count * 3)
   for (let i = 0; i < p.count; i++) {
     v.set(0, 0, 0)
-    for (const o of at.get(keys[i])!) v.add(o)
+    for (const o of lists[i]) v.add(o)
     v.normalize().toArray(out, i * 3)
   }
   g.setAttribute('soft', new THREE.BufferAttribute(out, 3))

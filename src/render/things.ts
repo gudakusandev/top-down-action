@@ -69,6 +69,8 @@ class ThingView {
   private marks: Marks
   private spec: ThingSpec
   private mood: Mood
+  /** 後ろや中に隠れた体を見せるために、透かす場所。低い物は何も隠さないので、使わない */
+  holes = new Holes()
   /** 壁の長い向き */
   angle: number
   private hp: number
@@ -86,14 +88,13 @@ class ThingView {
     this.mood = { time: w.id * 1.7, age: w.t / 60, aim: w.angle, charge: 0, kick: 0, worn: 0, stir: 0 }
     const { lamp, max, cast, contact } = look.shadow
     this.cast = cast
-    const holes = new Holes()
     // 輪郭は暗い色にする。体の輪郭は敵味方の色なので、体と物を見分けられる
-    this.outline = new Outline(holes, marks.ink)
+    this.outline = new Outline(this.holes, marks.ink)
     this.outline.set(marks.ink, 1.1, false)
     this.shadow = new CastShadow(marks.ink, cast, lamp, max)
     const inner = new THREE.Group()
     this.shell.add(inner)
-    const kit = new Kit(inner, (ramp) => look.skin(ramp, holes), ...tonesOf(look.palette, w.kind), marks.ink, this.outline, this.shadow)
+    const kit = new Kit(inner, (ramp) => look.skin(ramp, this.holes), ...tonesOf(look.palette, w.kind), marks.ink, this.outline, this.shadow)
     this.figure = lampThing(look.palette, w.kind, spec, kit)
     this.skins = kit.skins
 
@@ -122,6 +123,8 @@ class ThingView {
     this.root.rotation.y = half ? -w.angle : 0
     this.root.position.set(w.x, 0, w.z)
   }
+
+  get low(): boolean { return this.figure.low === true }
 
   /** 撃った */
   kick(): void { this.mood.kick = 1 }
@@ -260,6 +263,9 @@ export class Things {
       return false
     })
   }
+
+  /** 体を隠す高い物の、透かす場所。低い物と、まだ描いていない物には無い */
+  holes(id: number): Holes | undefined { const v = this.seen.get(id); return v?.low ? undefined : v?.holes }
 
   /** 置いた時の土ぼこり。足元のふちから、外へ */
   private dust(spec: ThingSpec, angle: number, x: number, z: number): void {

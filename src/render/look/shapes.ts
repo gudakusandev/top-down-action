@@ -64,10 +64,11 @@ export const prism = (top: number, bottom: number, h: number, n: number): THREE.
 
 /**
  * 三日月。半径 outer の円から、+x へ shift ずらした半径 inner の円を切り抜いた形。口は +x、面は +z を向く。
- * 太い腹と細い先の差をはっきり付ける。同じ太さの輪だと、取っ手や耳当てに見える
+ * 太い腹と細い先の差をはっきり付ける。同じ太さの輪だと、取っ手や耳当てに見える。
+ * shift が outer − inner 以下なら、切り抜く円が内に収まり、片側の太い、閉じた輪になる
  */
 export function crescent(outer: number, inner: number, shift: number, thick: number): THREE.BufferGeometry {
-  const tip = Math.acos((outer * outer - inner * inner + shift * shift) / (2 * shift * outer))
+  const tip = Math.acos(THREE.MathUtils.clamp((outer * outer - inner * inner + shift * shift) / (2 * shift * outer), -1, 1))
   const g = new THREE.TorusGeometry(1, 0.5, 6, 16)
   const p = g.getAttribute('position') as THREE.BufferAttribute
   const uv = g.getAttribute('uv')

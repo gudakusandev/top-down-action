@@ -4,7 +4,7 @@ import type { Band, GameData, SimEvent, Unit } from '../sim/types.ts'
 import { BANDS } from '../sim/types.ts'
 import { gapRange, trueReach } from '../sim/data.ts'
 import { clamp, lerp } from '../sim/math.ts'
-import { around, color, footing, lineMat, overlay } from './materials.ts'
+import { type Holes, around, color, footing, lineMat, overlay } from './materials.ts'
 import { Body, LAND } from './body.ts'
 import { type Pairs, Strip, arcPairs } from './strip.ts'
 import { DangerMarks } from './danger.ts'
@@ -27,6 +27,15 @@ const JUST_TIME = 0.36
 const BUTTON_SIDE = 12
 /** 画面の外を知らせる矢印。danger: 大技を構えている */
 export interface Arrow { x: number; y: number; angle: number; danger: boolean }
+
+/** 画面の上での体。top: 画面の上へ届く高さ / lift: 地面からの浮き / shown: 倒れても消えてもいない */
+interface Spot { id: number; x: number; z: number; r: number; top: number; lift: number; shown: boolean }
+
+/** 技や瞬間移動で、体が消えている間か */
+function vanished(b: Battle, u: Unit): boolean {
+  const d = b.dodgeOf(u)
+  return b.away(u) || (u.action.type === 'dodge' && d.kind === 'blink' && u.action.t < d.ticks - 2)
+}
 
 /** 1体ぶんの表示 */
 class UnitView {
@@ -77,6 +86,7 @@ export class View {
   private data: GameData
   private canvas: HTMLCanvasElement
   private units: UnitView[] = []
+  private spots: Spot[] = []
   private shots!: Shots
   private look: Look
   private garden!: Garden
@@ -144,6 +154,7 @@ export class View {
     })
     this.scene.clear()
     this.units = []
+    this.spots = []
     this.team = team
     this.shake = 0
     const R = this.data.rules.arenaRadius
@@ -167,6 +178,7 @@ export class View {
       const v = new UnitView(this.scene, new Body(b.form(u), b.data.rules.relief.enter, this.look, this.marks, this.bare), u.team === this.team ? this.marks.ally : this.marks.enemy, this.marks)
       v.landed = u.action.type !== 'enter'
       this.units.push(v)
+      this.spots.push({ id: u.id, x: u.x, z: u.z, r: b.form(u).radius, top: 0, lift: 0, shown: true })
     }
   }
 
@@ -193,6 +205,10 @@ export class View {
         const m = b.move(e.moveId)
         // 大技が当たり始めた揺れ。体を離れて遅れて当たる技は、当たる時(blow)に揺らす
         if (m.kind === 'big' && m.shape.type !== 'none' && (m.delay === undefined || e.type === 'blow')) this.shake = Math.max(this.shake, 3)
+      } else if (e.type === 'hit' && e.faint) {
+        // 気力が足りない技は、体も画面も揺らさず、小さな粒だけをこぼす
+        const f = b.units[e.from]
+        this.particles.burst(e.x, this.units[e.to].body.top * 0.45, e.z, e.x - f.x, e.z - f.z, 3, 60, 3, this.marks.text)
       } else if (e.type === 'hit') {
         const big = b.move(e.moveId).kind === 'big'
         this.units[e.to].body.hit(big)
@@ -240,22 +256,40 @@ export class View {
     return out
   }
 
-  /** 体が別の体に隠れるとき、手前の体に穴を開けて見せる */
+  /** 体が、別の体や岩に隠れるとき、手前の方に穴を開けて見せる */
   private reveal(b: Battle, alpha: number, px: number, py: number): void {
-    const at = b.units.map((u) => ({ u, x: lerp(u.px, u.x, alpha), z: lerp(u.pz, u.z, alpha), r: b.form(u).radius, top: this.units[u.id].body.top * this.cos }))
-    for (const v of this.units) v.ringThrough.mesh.visible = false
-    for (const front of at) {
-      const { holes } = this.units[front.u.id].body
-      holes.clear()
+    for (const s of this.spots) {
+      const u = b.units[s.id]
+      s.x = lerp(u.px, u.x, alpha)
+      s.z = lerp(u.pz, u.z, alpha)
+      s.top = this.units[s.id].body.top * this.cos
+      s.lift = this.units[s.id].body.lift
+      s.shown = u.hp > 0 && !vanished(b, u)
+      this.units[s.id].ringThrough.mesh.visible = false
+    }
+    for (const s of this.spots) this.open(this.units[s.id].body.holes, s.x, s.z, s.r, s.top, s.lift, px, py)
+    for (const w of b.things) {
+      const holes = this.things.holes(w.id)
+      const r = b.spec(w).radius
+      // 岩は背が低いので、上へ届く高さは数えない
+      if (holes) this.open(holes, w.x, w.z, r, 0, 0, px, py)
+    }
+  }
+
+  /** x, z, r, top, lift にある物が隠している体の所に、穴を開ける */
+  private open(holes: Holes, x: number, z: number, r: number, top: number, lift: number, px: number, py: number): void {
+    holes.clear()
+    for (const o of this.spots) {
       // 同じくらいの大きさどうしは、隠れても半分までなので、そのまま重ねる
-      for (const o of at) {
-        if (o.u.hp <= 0 || front.r < o.r * 1.5 || o.z >= front.z) continue
-        // 手前の体が画面の上へ届く高さ(角や飾りも含む)より、奥の体の真ん中が低ければ、半分より多く隠れている
-        const up = (front.z - o.z) * this.sin + o.top * 0.5
-        if (Math.abs(front.x - o.x) > front.r * 0.95 || up > front.top * 0.4 + front.r * 1.2) continue
-        this.units[o.u.id].ringThrough.mesh.visible = this.units[o.u.id].ring.mesh.visible
-        holes.add(this.width / 2 + o.x - px, this.height / 2 - (o.z * this.sin - py) + o.top * 0.5, o.r * 1.25 + o.top * 0.3 + 3)
-      }
+      if (!o.shown || r < o.r * 1.5) continue
+      // 隠れるのは、奥の体と、跳んだ物の下の体と、回避や着地で中へ入りこんだ体
+      if (o.z >= z + (lift * this.sin) / this.cos && Math.hypot(x - o.x, z - o.z) >= r) continue
+      // 手前の物が画面の上へ届く高さ(角や飾りも含む)より、奥の体の真ん中が低ければ、半分より多く隠れている。跳んだ物は、絵が上へずれる
+      const up = (z - o.z) * this.sin + o.top * 0.5 - lift * this.cos
+      if (Math.abs(x - o.x) > r * 0.95 || up > top * 0.4 + r * 1.2 || up < -r * 0.8) continue
+      const v = this.units[o.id]
+      v.ringThrough.mesh.visible = v.ring.mesh.visible
+      holes.add(this.width / 2 + o.x - px, this.height / 2 - (o.z * this.sin - py) + o.top * 0.5, o.r * 1.25 + o.top * 0.3 + 3)
     }
   }
 
@@ -275,10 +309,10 @@ export class View {
     this.camera.position.set(px, D * this.sin, py / this.sin + D * this.cos)
 
     for (const u of b.units) this.updateUnit(b, u, self, alpha, dt)
-    this.reveal(b, alpha, px, py)
     this.shots.update(b, this.team, alpha)
     this.danger.update(b, self)
     this.things.update(b, this.team, dt)
+    this.reveal(b, alpha, px, py)
     this.fx.draw(b, alpha, dt)
     this.garden.update(this.time)
     this.particles.update(dt)

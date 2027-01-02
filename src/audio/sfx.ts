@@ -79,9 +79,15 @@ export class Sfx {
     s.stop(at + dur + 0.02)
   }
 
-  swing(pan: number): void { if (this.ready('swing', 0.03)) this.noise(700, 2200, 1.2, 0.12, 0.35, pan) }
-  shoot(pan: number): void {
+  // faint: 気力が足りない技。どれも短く小さく、音の高さが上がらず、力の抜けた感じにする
+  swing(pan: number, faint: boolean): void {
+    if (!this.ready('swing', 0.03)) return
+    if (faint) this.noise(900, 500, 1.2, 0.08, 0.12, pan)
+    else this.noise(700, 2200, 1.2, 0.12, 0.35, pan)
+  }
+  shoot(pan: number, faint: boolean): void {
     if (!this.ready('shoot', 0.03)) return
+    if (faint) return this.tone('triangle', 620, 260, 0.08, 0.1, pan)
     this.tone('triangle', 1250, 420, 0.13, 0.28, pan)
     this.noise(3000, 900, 1, 0.07, 0.12, pan)
   }
@@ -148,9 +154,10 @@ export class Sfx {
     this.thump(pan, reach(m), 0.6)
   }
   /** 特性で、遅れて出る続き */
-  echo(pan: number): void {
+  echo(pan: number, faint: boolean): void {
     if (!this.ready('echo', 0.05)) return
-    this.noise(1600, 2700, 2, 0.1, 0.16, pan)
+    this.noise(1600, 2700, 2, 0.1, faint ? 0.06 : 0.16, pan)
+    if (faint) return
     this.tone('sine', 1050, 1250, 0.1, 0.08, pan)
   }
   /** 物が場に出た。茂みとつるはよく出るので、かすかに */
@@ -186,8 +193,9 @@ export class Sfx {
     this.tone('triangle', 300, 560, 0.11, 0.26, pan)
     this.tone('triangle', 380, 690, 0.13, 0.26, pan, 0.1)
   }
-  hit(pan: number, big: boolean): void {
+  hit(pan: number, big: boolean, faint: boolean): void {
     if (!this.ready('hit', 0.03)) return
+    if (faint) return this.noise(700, 300, 0.8, 0.06, 0.16, pan)
     this.tone('square', big ? 210 : 330, big ? 50 : 120, big ? 0.24 : 0.09, big ? 0.34 : 0.22, pan)
     this.noise(big ? 1400 : 2400, 300, 0.8, big ? 0.3 : 0.1, big ? 0.6 : 0.4, pan)
   }

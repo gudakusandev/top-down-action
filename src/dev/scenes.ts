@@ -1,11 +1,16 @@
 import type { Game } from '../game.ts'
 import { swarmBattle, teamBattle } from '../sim/teams.ts'
 import { makeRng } from '../sim/math.ts'
+import type { ThingKind } from '../render/look/things.ts'
 import type { Input } from '../sim/types.ts'
 import { NO_INPUT } from '../sim/types.ts'
 
-/** self, foe: 2体目からは控え。swarm なら、foe は全員が始めから場に出る。at: 置く場所。energy, hp, at, act は、場に出ている順 */
-interface Scene { self: string | string[]; foe: string | string[]; swarm?: boolean; gap: number; at?: [number, number][]; energy: number[]; hp?: number[]; ticks: number; act: (t: number) => Partial<Input>[] }
+/** self, foe: 2体目からは控え。swarm なら、foe は全員が始めから場に出る。at: 置く場所。energy, hp, at, act は、場に出ている順。things: 撮る少し前に置く物 */
+interface Scene { self: string | string[]; foe: string | string[]; swarm?: boolean; gap: number; at?: [number, number][]; energy: number[]; hp?: number[]; ticks: number; act: (t: number) => Partial<Input>[]; things?: [kind: ThingKind, team: number, x: number, z: number, angle?: number][] }
+
+/** 物を置いてから撮るまで。おとりが薄れ始める前で、花が狙っている間 */
+const STAND = 18
+const KINDS: [ThingKind, number][] = [['rock', 0], ['thorns', Math.PI / 2], ['bush', 0], ['vine', 0], ['flower', 0], ['decoy', 0]]
 
 /** 毎回同じ条件で撮る場面。直す前と後を比べるために、条件を変えない */
 export const SCENES: Record<string, Scene> = {
@@ -15,7 +20,7 @@ export const SCENES: Record<string, Scene> = {
   // 石灯籠のすぐ横と、いちばん暗い所
   lantern: { self: 'otoribi', foe: 'togegaki', gap: 0, at: [[-168, -92], [-132, -122]], energy: [70, 90], ticks: 37, act: (t) => [{}, { normal: t === 30 }] },
   dark: { self: 'togegaki', foe: 'otoribi', gap: 0, at: [[96, 168], [146, 128]], energy: [60, 80], ticks: 40, act: () => [{}, {}] },
-  near: { self: 'togegaki', foe: 'hagureboshi', gap: 24, energy: [70, 45], ticks: 37, act: (t) => [{ normal: t === 30 }, {}] },
+  near: { self: 'togegaki', foe: 'hagureboshi', gap: 24, energy: [70, 45], ticks: 40, act: (t) => [{ normal: t === 30 }, {}] },
   far: { self: 'togegaki', foe: 'hagureboshi', gap: 150, energy: [90, 60], ticks: 52, act: (t) => [{ mz: 0.5, mx: 0.4, normal: t === 26 }, { normal: t === 30, mz: 0.3 }] },
   big_slam: { self: 'hagureboshi', foe: 'iwakura', gap: 24, energy: [55, 90], ticks: 46, act: (t) => [{}, { big: t === 20 }] },
   big_pillar: { self: 'togegaki', foe: 'hagureboshi', gap: 60, energy: [60, 90], ticks: 52, act: (t) => [{}, { big: t === 20 }] },
@@ -23,7 +28,7 @@ export const SCENES: Record<string, Scene> = {
   ray_fire: { self: 'togegaki', foe: 'mochizuki', gap: 140, energy: [60, 90], ticks: 69, act: (t) => [{ mz: t > 30 ? 1 : 0 }, { big: t === 20 }] },
   own_big: { self: 'togegaki', foe: 'hagureboshi', gap: 74, energy: [90, 60], ticks: 46, act: (t) => [{ big: t === 20 }, {}] },
   both_big: { self: 'mochizuki', foe: 'shigeri', gap: 84, energy: [90, 90], ticks: 54, act: (t) => [{ big: t === 20 }, { big: t === 21 }] },
-  swings: { self: 'togegaki', foe: 'togegaki', gap: 34, energy: [70, 70], ticks: 37, act: (t) => [{ normal: t === 30 }, { normal: t === 30 }] },
+  swings: { self: 'togegaki', foe: 'togegaki', gap: 34, energy: [70, 70], ticks: 40, act: (t) => [{ normal: t === 30 }, { normal: t === 30 }] },
   big_short: { self: 'togegaki', foe: 'hagureboshi', gap: 42, energy: [90, 60], ticks: 40, act: () => [{}, {}] },
   just: { self: 'hagureboshi', foe: 'iwakura', gap: 24, energy: [60, 90], ticks: 69, act: (t) => [{ dodge: t === 60, mz: t >= 60 ? 1 : 0, mx: t >= 60 ? 0.4 : 0 }, { big: t === 20 }] },
   low: { self: 'togegaki', foe: 'hagureboshi', gap: 70, energy: [40, 60], hp: [0.24, 0.62], ticks: 40, act: () => [{}, {}] },
@@ -41,6 +46,13 @@ export const SCENES: Record<string, Scene> = {
   swarm: { self: ['hagureboshi', 'otoribi'], foe: ['kokemusu', 'otoribi', 'otoribi', 'otoribi'], swarm: true, gap: 0, at: [[-30, 20], [95, -40], [20, 48], [-74, 62], [14, -24]], energy: [70, 90, 60, 60, 60], ticks: 54, act: (t) => [{}, { big: t === 20 }, {}, { normal: t === 44 }, {}] },
   swarm_big: { self: ['togegaki', 'togegaki'], foe: ['kokemusu', 'otoribi', 'otoribi', 'otoribi'], swarm: true, gap: 0, at: [[-20, 0], [70, 6], [26, 46], [20, -36], [-66, 30]], energy: [70, 90, 60, 60, 60], ticks: 60, act: (t) => [{}, { big: t === 20 }, {}, {}, {}] },
   swarm_off: { self: 'togegaki', foe: ['otoribi', 'kokemusu', 'otoribi'], swarm: true, gap: 0, at: [[0, 70], [10, 196], [-20, -76], [-50, 130]], energy: [70, 60, 90, 60], ticks: 56, act: (t) => [{}, {}, { big: t === 20 }, {}] },
+  // 同じ技を、左は気力が足りないまま、右は足りた気力で出す。faint_shots は飛ぶ技
+  faint: { self: 'togegaki', foe: 'togegaki', gap: 34, energy: [1, 90], ticks: 40, act: (t) => [{ normal: t === 30 }, { normal: t === 30 }] },
+  faint_shots: { self: 'hagureboshi', foe: 'hagureboshi', gap: 130, energy: [1, 90], ticks: 49, act: (t) => [{ normal: t === 30 }, { normal: t === 30 }] },
+  // 場に残る物の全部。手前の列が自分の物、奥の列が相手の物
+  things: { self: 'togegaki', foe: 'hagureboshi', gap: 0, at: [[-30, 8], [34, -4]], energy: [70, 70], ticks: 40, act: () => [{}, {}], things: [0, 1].flatMap((team) => KINDS.map(([kind, angle], i): [ThingKind, number, number, number, number] => [kind, team, i * 64 - 160, team ? -62 : 66, angle])) },
+  // 低い物を踏んだ時と、高い物の後ろに居る時
+  things_on: { self: 'togegaki', foe: 'otoribi', gap: 0, at: [[-70, 30], [40, -36]], energy: [70, 70], ticks: 40, act: () => [{}, {}], things: [['bush', 1, -70, 30], ['rock', 0, 42, -4], ['vine', 0, -10, -50], ['thorns', 1, -10, 70]] },
   apart: { self: 'hagureboshi', foe: 'hagureboshi', gap: 222, energy: [35, 60], ticks: 40, act: () => [{}, {}] },
 }
 
@@ -80,6 +92,10 @@ export function runScene(game: Game, name: string): void {
   game.start()
   game.load(b)
   for (let t = 0; t < s.ticks; t++) {
+    if (t === s.ticks - STAND) s.things?.forEach(([kind, team, x, z, angle = 0], i) => {
+      const { life, hp = 1 } = game.data.things[kind]
+      b.things.push({ id: 1000 + i, kind, ownerId: team, team, serial: 0, x, z, angle, t: 0, life, hp, mult: 1, wait: 0, prey: [], fading: false })
+    })
     game.tick(s.act(t).map((a) => ({ ...NO_INPUT, ...a })))
     game.draw(1, 1 / 60)
   }

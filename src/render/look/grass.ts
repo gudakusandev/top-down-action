@@ -3,18 +3,25 @@ import type { Figure, Kit, Pose, Sway } from '../figure.ts'
 import { lerp } from '../../sim/math.ts'
 import type { Species } from './look.ts'
 import { type Draft, Trail, UP, type V3, deep, drag, eyes, follow, pale, stride } from './parts.ts'
-import { ball, blade, merge, place, prism, rock } from './shapes.ts'
+import { ball, blade, crescent, merge, place, prism, rock } from './shapes.ts'
 
 const { smoothstep } = THREE.MathUtils
 const lean = new THREE.Vector3()
 
-/** サブの種の飾り。fist: 手の形。省けば岩のこぶし / hold: 手を置く所。null なら、どの型も同じ置き方 / sway: 飾りをゆらす。late は遅れてなびく強さ */
+/**
+ * サブの種の飾り。fist: 手の形。省けば岩のこぶし / hold: 手を置く所。null なら、どの型も同じ置き方。way: 画面の右へ開く手なら1、左なら-1 / sway: 飾りをゆらす。late は遅れてなびく強さ
+ * leaf: 固有の大技の溜めで、胴の葉が向く先。open: 画面の真上から左右へ開く角度 / side: 根もとを左右へずらす幅 / long: 長さの倍率
+ */
 interface Trim {
   fist?: (d: number) => THREE.BufferGeometry
-  hold?: (q: Pose, d: number) => V3 | null
+  hold?: (q: Pose, d: number, way: number) => V3 | null
+  leaf?: { open: number; side: number; long: number }
   sway: (q: Sway, p: Pose, late: number) => void
 }
 type Make = (k: Kit, head: THREE.Object3D, d: Draft) => Trim
+
+/** 固有の大技の溜めの深さ。種で決まる大技と、影絵で見分けられる構えにする */
+const own = (q: Pose): number => q.kind === 'own' ? q.back : 0
 
 /** 角。いつも画面の上の側へ傾ける。見下ろしでは、まっすぐ立てると短くつぶれて、頭の白い当て布に見える */
 const horn: Make = (k, head, { sub }) => {
@@ -22,8 +29,16 @@ const horn: Make = (k, head, { sub }) => {
   k.add(merge([place(prism(3.2, 5, 9, 5), [0, 5, 0], [0, 0.3, 0]), place(prism(0, 3.5, 10, 5), [-1.9, 13.2, 0], [0, 0.3, 0.42])]), k.skin(pale(sub)), [0, 0, 0], { parent: j })
   k.add(rock(5.8, 9).scale(1, 0.45, 1).translate(0, 1.5, 0), k.sub, [0, 0, 0], { parent: j })
   return {
-    sway() {
+    // いばら垣。両手と葉を左右へ低く張って垣の幅を見せ、放つと両手で引き上げる
+    leaf: { open: 1, side: 9, long: 1.35 },
+    hold({ kind, back, out, yaw }, d, way) {
+      if (kind !== 'own') return null
+      const open = back * way * 22
+      return [8 - back * 8 + out * 12 + Math.cos(yaw) * open, 8 + back * 4 + out * 20, d * (12.5 - back * 12.5 + out * 6) + Math.sin(yaw) * open]
+    },
+    sway(_, p) {
       const [c, n] = [Math.cos(k.root.rotation.y), Math.sin(k.root.rotation.y)]
+      j.scale.setScalar(1 + own(p) * 0.35)
       // 根もとは、いつも頭の向こう側に置く。手前だと、奥を向いた時に両目の間をふさいで、くちばしに見える
       j.position.set(-4.5 * c * c + n * 7.5, 7.5, -c * (4.5 * n + 7.5))
       j.quaternion.setFromUnitVectors(UP, lean.set(-0.5 + n * 0.8, 1, -c * 0.8).normalize())
@@ -56,22 +71,26 @@ const crown: Make = (k, head, { sub }) => {
     k.add(blade(long, wide, 4, 2, 0.34).translate(from, 0, 0), mat, [0, 0, 0], { parent: g })
     return g
   }
-  const fan = [-2, -1, 0, 1, 2].map((at) => ({ at, g: leaf(19 - Math.abs(at) * 1.5, 9.5, light, 7, -2) }))
-    .concat([-2.5, -1.5, -0.5, 0.5, 1.5, 2.5].map((at) => ({ at, g: leaf(19, 11, dark, 0, -6) })))
+  const fan = [-2, -1, 0, 1, 2].map((at) => ({ at, g: leaf(19 - Math.abs(at) * 1.5, 9.5, light, 10, -2) }))
+    .concat([-2.5, -1.5, -0.5, 0.5, 1.5, 2.5].map((at) => ({ at, g: leaf(19, 11, dark, 0, -3) })))
   return {
+    // 胴の葉は下へしまい、星のすき間を空ける
+    leaf: { open: 2.5, side: 4, long: 0.75 },
     // 両手を低く広げて踏んばり、葉を伸ばす
     hold: ({ style, back, out }, d) => style === 'cast' ? [8 + back * 2 + out * 12, 8 + back * 3, d * (12.5 + back * 5)] : null,
-    sway(q, { back, out, style }, late) {
-      const big = style === 'cast' ? back : 0
-      const flat = style === 'cast' ? out : 0
+    sway(q, p, late) {
+      const big = p.style === 'cast' ? p.back : 0
+      const flat = p.style === 'cast' ? p.out : 0
+      const star = own(p)
       const c = Math.cos(k.root.rotation.y)
       turn([-c * 2, -2, -1])
-      const open = 0.5 - big * 0.22 + flat * 0.16 - q.stretch * 0.2
+      // 一斉の芽では、5枚の明るい葉だけをすき間を空けて星の形に張り、5つの芽を見せる。暗い葉は引っこめる
+      const open = 0.5 - big * 0.22 + star * 0.67 + flat * 0.16 - q.stretch * 0.2
       fan.forEach(({ g, at }, i) => {
-        const way = c * (0.4 + late * 0.2 - q.swing * 0.35) - at * open + Math.sin(q.time * 2.1 + i) * 0.04
+        const way = c * (0.4 + late * 0.2 - q.swing * 0.35) * (1 - star) - at * open + Math.sin(q.time * 2.1 + i) * 0.04
         g.rotation.y = Math.PI / 2 + way
         // 横へ倒れた葉は短くする。幅が広いと、隣の相手に重なる
-        g.scale.x = 1 + big * 0.5 - flat * 0.12 - 0.2 * Math.sin(way) ** 2
+        g.scale.x = 1 + big * 0.5 - flat * 0.12 - 0.2 * Math.sin(way) ** 2 - star * (i < 5 ? 0.2 : 1)
       })
     },
   }
@@ -82,11 +101,15 @@ const wings: Make = (k, head, { sub }) => {
   const { j, turn } = facing(k, head)
   const thin = k.skin(pale(sub))
   // at: 画面の真上から左右へ開く角度。真上に近いと、獣の耳に見える
-  const all = [-1, 1].flatMap((d) => [{ d, at: 0.85, long: 23.5, wide: 14, mat: thin }, { d, at: 1.8, long: 17, wide: 11, mat: k.sub }]).map(({ d, at, long, wide, mat }) => {
+  // away: 奥を向いた時の角度
+  const all = [-1, 1].flatMap((d) => [{ d, at: 1.05, away: 0.95, long: 29, wide: 13, mat: thin }, { d, at: 1.8, away: 1.95, long: 20, wide: 11, mat: k.sub }]).map(({ d, at, away, long, wide, mat }) => {
     const g = k.joint([0, d - at * 2, 0], j)
-    k.add(blade(long, wide, 1.6, 0, 0.62), mat, [0, 0, 0], { parent: g })
-    return { g, d, at }
+    k.add(blade(long, wide, 1.6, 0, 0.7), mat, [0, 0, 0], { parent: g })
+    return { g, d, at, away }
   })
+  // つる跳びの溜めで頭の上に回す、輪にしたつる
+  const loop = k.joint([0, 0, 0], j)
+  k.add(merge([new THREE.TorusGeometry(8.5, 1.3, 6, 16).rotateX(Math.PI / 2), ...[-1, 1].map((d) => place(blade(7, 4.5, 1.6), [d * 8.5, 0, 0], [0, d * 1.57 - 0.5, 0]))]), k.main, [0, 0, 0], { parent: loop })
   return {
     fist: (d) => rock(5, 3 + d).translate(0, -2, d),
     hold({ style, back, out }, d) {
@@ -95,18 +118,27 @@ const wings: Make = (k, head, { sub }) => {
       // 羽が主役の大技では、両手を後ろへ引く
       return style === 'cast' || style === 'slam' ? [8 - back * 12 - out * 10, 8 + back * 4, d * (12.5 + back * 2)] : null
     },
-    sway(q, { back, out }, late) {
-      // 通常技の溜めは縮み、大技の溜めは伸び上がる。同じ投げる構えでも、伸び上がれば大技
-      const rise = smoothstep(q.stretch - q.swing * 0.15, 0.05, 0.3) * back
+    sway(q, p, late) {
+      const { back, out } = p
+      const hook = own(p)
+      loop.visible = hook > 0.05
+      loop.scale.setScalar(hook)
+      loop.position.set(0, hook * 34 - 6, 5 - hook * 32)
+      loop.rotation.y = q.time * 14
+      // 通常技の溜めは縮み、大技の溜めは伸び上がる。同じ投げる構えでも、伸び上がれば大技。つる跳びでは開かず、後ろへ引いて飛び出しに備える
+      const rise = smoothstep(q.stretch - q.swing * 0.15, 0.05, 0.3) * back * (1 - hook)
       const [c, n] = [Math.cos(k.root.rotation.y), Math.sin(k.root.rotation.y)]
       // 横向きの度合い。少し横を向けば畳みきり、片方の羽だけが真上に残る向きを短くする
       const side = Math.sign(c) * smoothstep(Math.abs(c), 0.1, 0.6) * (1 - rise)
-      // 畳んだ羽は、背中の葉の手前に出す。開いた羽は、手前を向いた時だけ葉の手前に出す。奥を向いた時は、目にかからないように頭の向こうへ置く
-      turn([-c * 2, lerp(Math.max(0, -n) * 6, 10, Math.abs(side)) - 2, 2])
+      // 奥を向いた時は、羽を背中の真ん中から4枚に開く。頭の向こうに置くと、上の2枚だけが横へ出て、長い耳に見える
+      const behind = smoothstep(n, 0.3, 0.9)
+      // どの向きでも、背中の葉の手前に出す
+      turn([-c * 2, lerp(Math.abs(n) * 6, 10, Math.abs(side)) - 2 + behind * 6, 2 + behind * 7])
       const beat = Math.sin(q.time * (5 + q.speed * 14 + rise * 20)) * (0.05 + q.speed * 0.1)
-      for (const { g, d, at } of all) {
-        g.rotation.y = Math.PI / 2 + side * (at * 0.85 + late * 0.15 + out * 0.2) - d * (lerp(at, 0.15, Math.abs(side)) + beat)
-        g.scale.setScalar(1 + rise * 0.35)
+      for (const { g, d, at: front, away } of all) {
+        const at = lerp(front, away, behind)
+        g.rotation.y = Math.PI / 2 + side * (at * 0.85 + late * 0.15 + out * 0.2 + hook * 0.6) - d * (lerp(at + hook * 0.8, 0.35, Math.abs(side)) + beat)
+        g.scale.setScalar(1 + rise * 0.2)
       }
     },
   }
@@ -116,23 +148,33 @@ const wings: Make = (k, head, { sub }) => {
 const flower: Make = (k, head, { sub }) => {
   const { j, turn } = facing(k, head)
   const bloom = k.joint([0, 0, 0], j)
+  /** 花を下ろす側。画面の右なら1。溜めの途中では入れ替えない */
+  let way = 1
+  let low = 0
   const petals = Array.from({ length: 7 }, (_, i) => (i * Math.PI * 2) / 7)
-  k.add(merge(petals.map((a) => place(ball(1, 8, 6), [Math.cos(a) * 6.4, 0, Math.sin(a) * 6.4], [0, -a, 0], [3.6, 2, 3.1]))), k.skin(pale(sub)), [0, 0, 0], { parent: bloom })
-  k.add(ball(3.9, 10, 6), k.skin(deep(deep(sub))), [0, -0.4, 0], { parent: bloom })
+  const light = k.skin(pale(sub))
+  k.add(merge(petals.map((a) => place(ball(1, 8, 6), [Math.cos(a) * 8.3, 0, Math.sin(a) * 8.3], [0, -a, 0], [3.3, 2, 3.7]))), light, [0, 0, 0], { parent: bloom })
+  // 芯は、いちばん暗い丸に浮かぶ三日月。まわりに暗い所を残さないと、花びらとつながって見えない
+  k.add(ball(6, 12, 6).scale(1, 0.5, 1), k.skin([sub[0], sub[0], sub[0], sub[0], sub[1]]), [0, 0, 0], { parent: bloom, line: false, cast: false })
+  k.add(crescent(3.7, 3.1, 1.8, 1).rotateX(-Math.PI / 2).rotateY(0.6), light, [0, 3.2, 0], { parent: bloom, line: false, cast: false })
   return {
     fist: (d) => ball(5.4, 10, 8).translate(0, -2, 1.5 * d),
     // 両手を前でそろえて、花を捧げる
     hold: ({ style, back, out }, d) => style === 'cast' ? [8 + back * 6 + out * 16, 8 + back * 2, d * (12.5 - back * 5 - out * 3)] : null,
-    sway(q, { back, out, style }, late) {
-      const big = style === 'cast' ? back : 0
-      const flat = style === 'cast' ? out : 0
-      const c = Math.cos(k.root.rotation.y)
-      turn([-c * 2, -2, 0])
-      const long = 16 + big * 8 - flat * 5
-      const a = -c * (0.3 + late * 0.2 - q.swing * 0.35) + Math.sin(q.time * 1.8) * 0.06
+    sway(q, p, late) {
+      const big = p.style === 'cast' ? p.back : 0
+      const flat = p.style === 'cast' ? p.out : 0
+      // 放った後も、少しの間は足元に残してしぼませる
+      low = Math.max(own(p), low - q.dt * 4)
+      const [c, n] = [Math.cos(k.root.rotation.y), Math.sin(k.root.rotation.y)]
+      if (p.back < 0.02) way = c < 0 ? -1 : 1
+      turn([-c * 2, -2 + low * 12, 0])
+      const long = 16.5 + big * 8 + low * 1.5 - flat * 5
+      // 宵の花では、花を頭の上から体の前の足元へ下ろす
+      const a = lerp(-c * (0.3 + late * 0.2 - q.swing * 0.35), way * (1.8 - n * 0.4), low) + Math.sin(q.time * 1.8) * 0.06
       bloom.position.set(Math.sin(a) * long, 0, -Math.cos(a) * long)
       bloom.rotation.y = -a
-      bloom.scale.setScalar((1 + big * 0.55 - flat * 0.45) * (1 + Math.min(0, q.stretch) * 1.2))
+      bloom.scale.setScalar((1 + big * (0.5 - low * 0.2) - flat * 0.45) * (1 + Math.min(0, q.stretch) * 1.2))
     },
   }
 }
@@ -171,10 +213,11 @@ export function grassFigure(draft: Draft): Figure {
     pose(q) {
       last = q
       const { style, back, out, time, yaw, level } = q
+      if (back < 0.02) side = Math.sin(yaw) < 0 ? -1 : 1
       hands.forEach(({ j }, i) => {
         const d = i === 0 ? -1 : 1
         let [x, y, z] = [8, 8 + Math.sin(time * 3.2 + i) * 0.6, 12.5 * d]
-        const held = trim?.hold?.(q, d)
+        const held = trim?.hold?.(q, d, d * side)
         const raise = style === 'slam' || style === 'cast'
         if (style === 'sweep' && i === 0) {
           const ang = lerp(0, -1.9, back) + lerp(0, 1.5, out) - 0.9 * (1 - out)
@@ -185,7 +228,6 @@ export function grassFigure(draft: Draft): Figure {
           ;[x, y, z] = held
         } else if (raise) {
           // 両手を頭の上へ掲げ、いつも画面の左右へ開く。体の向きで開くと、横向きの時に両手と角が1本の柱に見える
-          if (back < 0.02) side = Math.sin(yaw) < 0 ? -1 : 1
           const open = back * d * 8.5 * side
           x = 8 - back * 6 + out * 18 + Math.cos(yaw) * open
           y = 8 + back * 42
@@ -207,7 +249,22 @@ export function grassFigure(draft: Draft): Figure {
       look(q)
       trim?.sway(q, last, a)
       hands.forEach(({ fist }, i) => { fist.position.x = stride(q, 1) * (i * 2 - 1) * 5 })
-      leaves.forEach((j, i) => { const d = i - 1; j.rotation.set(0, Math.PI + d * (0.72 - a * 0.2), (d ? 0.3 : 0.42) - a * 0.5 + Math.sin(q.time * 2.3 + i) * 0.07) })
+      const to = trim?.leaf
+      const big = to ? own(last) : 0
+      const yaw = k.root.rotation.y
+      leaves.forEach((j, i) => {
+        const d = i - 1
+        j.rotation.set(0, Math.PI + d * (0.72 - a * 0.2), (d ? 0.3 : 0.42) - a * 0.5 + Math.sin(q.time * 2.3 + i) * 0.07)
+        j.position.set(d ? -4 : -6, 15, 4.5 * d)
+        j.scale.x = 1
+        if (!to || !big) return
+        // 画面の向きで決めた角度へ、近い方から回す
+        const turn = Math.PI / 2 - d * to.open - yaw - j.rotation.y
+        j.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * big
+        j.position.x += Math.cos(yaw) * d * to.side * big
+        j.position.z += Math.sin(yaw) * d * to.side * big
+        j.scale.x = 1 + (to.long - 1) * big
+      })
     },
   }
 }

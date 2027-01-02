@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { Pose } from '../sim/shapes.ts'
 import type { Shape } from '../sim/types.ts'
+import { ROW } from './materials.ts'
 
 const MAX = 220
 
@@ -75,6 +76,9 @@ export function join(parts: Pairs[]): Pairs {
 }
 export const shapePairs = (shape: Shape, p: Pose): Pairs => join(shapeParts(shape, p))
 
+/** 外まわりの点を、ひと回り並べる下書き。x と、画面の縦にそろえた z */
+const loop = new Float32Array(MAX * 4)
+
 export class Strip {
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>
   private pos = new Float32Array(MAX * 6)
@@ -101,6 +105,46 @@ export class Strip {
       this.pos[i * 6 + 3] = ix + (ox - ix) * to
       this.pos[i * 6 + 5] = iz + (oz - iz) * to
     }
+    this.end(n)
+  }
+  /** 範囲の外側に沿う縁。どの向きでも、画面で px 画素の太さにする */
+  rim(parts: Pairs[], px: number): void {
+    let n = 0
+    for (const q of parts) {
+      const last = q.length - 1
+      // 円は外側の1周だけ
+      const round = Math.hypot(q[0][2] - q[last][2], q[0][3] - q[last][3]) < 0.01
+      let m = 0
+      for (let i = round ? 1 : 0; i <= last; i++, m++) { loop[m * 2] = q[i][2]; loop[m * 2 + 1] = q[i][3] / ROW }
+      for (let i = last; i >= 0 && !round; i--, m++) { loop[m * 2] = q[i][0]; loop[m * 2 + 1] = q[i][1] / ROW }
+      let turn = 0
+      for (let i = 0, j = m - 1; i < m; j = i++) turn += loop[j * 2] * loop[i * 2 + 1] - loop[j * 2 + 1] * loop[i * 2]
+      for (let i = 0; i <= m; i++) {
+        const o = (i % m) * 2, a = ((i + m - 1) % m) * 2, b = ((i + 1) % m) * 2
+        const x = loop[o], z = loop[o + 1]
+        const ax = x - loop[a], az = z - loop[a + 1], bx = loop[b] - x, bz = loop[b + 1] - z
+        const d = Math.hypot(ax, az) || 1, e = Math.hypot(bx, bz) || 1
+        // 両どなりの辺の外向きを足す。角では、太さが変わらないように伸ばす
+        const nx = az / d + bz / e, nz = -ax / d - bx / e
+        const k = (Math.sign(turn) * px * 2) / Math.max(1, nx * nx + nz * nz)
+        // 部分と部分のつなぎ目は、つぶして見えなくする
+        if (i === 0) n = this.put(n, x, z, x, z)
+        n = this.put(n, x, z, x + nx * k, z + nz * k)
+        if (i === m) n = this.put(n, x, z, x, z)
+      }
+    }
+    this.end(n)
+  }
+  private put(n: number, ix: number, iz: number, ox: number, oz: number): number {
+    if (n >= MAX) return n
+    const i = n * 6
+    this.pos[i] = ix
+    this.pos[i + 2] = iz * ROW
+    this.pos[i + 3] = ox
+    this.pos[i + 5] = oz * ROW
+    return n + 1
+  }
+  private end(n: number): void {
     this.attr.needsUpdate = true
     this.mesh.geometry.setDrawRange(0, Math.max(0, n - 1) * 6)
   }

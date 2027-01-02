@@ -6,7 +6,7 @@ import { overlay } from './materials.ts'
 import type { Particles } from './particles.ts'
 import type { Marks } from './look/look.ts'
 
-/** 飛んでいる技の表示。殻の色で敵味方を分け、芯は白くして暗い庭でも追えるようにする */
+/** 飛んでいる技の表示。殻の色で敵味方を分け、芯は白くして暗い庭でも追えるようにする。気力が足りない技は、大きさはそのままで、中を暗くし、芯も尾も無くす */
 export class Shots {
   private seen = new Map<number, THREE.Group>()
   private scene: THREE.Scene
@@ -23,9 +23,9 @@ export class Shots {
       if (shape.type !== 'shot') continue
       const tone = s.team === team ? this.marks.ally : this.marks.enemy
       let g = this.seen.get(s.id)
-      if (!g) { g = this.make(s, shape.radius, shape.speed, tone); this.seen.set(s.id, g); this.scene.add(g) }
+      if (!g) { g = this.make(s, shape.radius, shape.speed, tone, b.isFaint(s.serial)); this.seen.set(s.id, g); this.scene.add(g) }
       g.position.set(lerp(s.px, s.x, alpha), 0, lerp(s.pz, s.z, alpha))
-      if (Math.random() < 0.5) this.particles.add(g.position.x, 11, g.position.z, 0, 0, 0, 0.16, shape.radius * 0.7, tone)
+      if (Math.random() < 0.5 && !b.isFaint(s.serial)) this.particles.add(g.position.x, 11, g.position.z, 0, 0, 0, 0.16, shape.radius * 0.7, tone)
     }
     for (const [id, g] of this.seen) {
       if (now.has(id)) continue
@@ -35,16 +35,19 @@ export class Shots {
     }
   }
 
-  private make(s: Shot, r: number, speed: number, tone: THREE.Color): THREE.Group {
+  private make(s: Shot, r: number, speed: number, tone: THREE.Color, faint: boolean): THREE.Group {
     const g = new THREE.Group()
     // 速い技ほど細長く描く。幅は当たる幅と同じ
     const long = clamp(speed / 110, 1, 3.4)
-    const shell = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), new THREE.MeshBasicMaterial({ color: tone }))
-    const core = new THREE.Mesh(new THREE.SphereGeometry(r * 0.62, 8, 6), new THREE.MeshBasicMaterial({ color: this.marks.text }))
-    shell.scale.x = core.scale.x = long
-    shell.position.y = core.position.y = 11
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), new THREE.MeshBasicMaterial({ color: tone, side: faint ? THREE.BackSide : THREE.FrontSide }))
+    // 弱い弾は、殻の裏側だけを描いて細い縁にし、中を暗い色で埋める
+    const inner = faint ? r - 1.2 : r * 0.62
+    const core = new THREE.Mesh(new THREE.SphereGeometry(inner, 10, 8), new THREE.MeshBasicMaterial({ color: faint ? this.marks.dust : this.marks.text }))
+    shell.scale.x = long
+    core.scale.x = faint ? (r * long - 1.2) / inner : long
     // 白い芯は、大きい弾でも殻の上へ出す
-    core.position.y += r * 0.7
+    shell.position.y = 11
+    core.position.y = faint ? 11 : 11 + r * 0.7
     const sh = new THREE.Mesh(new THREE.CircleGeometry(r, 12), overlay(this.marks.ink, 0.7))
     sh.rotation.x = -Math.PI / 2
     sh.scale.x = long

@@ -50,7 +50,7 @@ export function follow(head: THREE.Object3D, reach: number): (q: Sway) => void {
 export const deep = (r: string[]): string[] => [r[0], r[1], r[1], r[2], r[3]]
 export const pale = (r: string[]): string[] => [r[1], r[2], r[3], r[4], r[4]]
 
-export interface Face { /** 頭の中心 */ at: V3; /** 頭の半径 */ r: V3; /** 両目の開き(顔の中心からの角度) */ side: number; size: number; /** 目尻のつり上がり */ slant?: number; parent?: THREE.Object3D }
+export interface Face { /** 頭の中心 */ at: V3; /** 頭の半径 */ r: V3; /** 両目の開き(顔の中心からの角度) */ side: number; size: number; /** 目尻のつり上がり */ slant?: number; /** くちばし。いつも両目の間から、体の向きへ出す */ beak?: THREE.Object3D; parent?: THREE.Object3D }
 /** カメラの座標(右、画面の上、見る側)を、床の座標へ直す回転。見下ろしの角度55度で決まる */
 const SCREEN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (-55 * Math.PI) / 180)
 const [ahead, above, across, spark] = [0, 0, 0, 0].map(() => new THREE.Vector3())
@@ -61,7 +61,7 @@ const axes = new THREE.Matrix4()
  * 顔は体の向きどおりには付けず、頭の見えている丸の中で、向いている側へ決まった分だけ寄せる。
  * 体の向きどおりだと、横や奥を向いた時に目がふちでつぶれ、黒い欠片になる。
  */
-export function eyes(k: Kit, shine: THREE.Material, { at, r, side, size, slant = 0, parent }: Face): (q: Sway) => void {
+export function eyes(k: Kit, shine: THREE.Material, { at, r, side, size, slant = 0, beak, parent }: Face): (q: Sway) => void {
   const head = k.joint(at, parent)
   head.scale.set(...r)
   const face = k.joint([0, 0, 0], head)
@@ -93,6 +93,7 @@ export function eyes(k: Kit, shine: THREE.Material, { at, r, side, size, slant =
     undo.copy(k.root.quaternion)
     if (parent) undo.multiply(parent.quaternion)
     face.quaternion.setFromRotationMatrix(axes.makeBasis(ahead, above.crossVectors(across, ahead), across)).premultiply(undo.invert())
+    beak?.position.copy(ahead.applyQuaternion(undo)).multiply(head.scale).add(head.position)
     const { x: px, z: pz } = k.root.parent!.position
     spark.set(FLAME.x - px, 0, FLAME.z - pz).normalize().multiplyScalar(0.5).setY(0.72)
     glint.position.copy(spark).applyQuaternion(undo).applyQuaternion(back.copy(face.quaternion).invert()).multiplyScalar(size / r[0])

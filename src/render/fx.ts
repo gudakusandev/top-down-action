@@ -128,12 +128,14 @@ export class Fx {
         // 体を離れて遅れて当たる技は、当たる時(blow)に光らせる
         if (m.delay !== undefined) return
         const { shape, pose } = b.strike(u)
-        this.strike(u, m, shape, pose)
+        // 相打ちで、当てた瞬間に止められても、振りの跡は出す
+        const swung = shape.type === 'none' && (m.shape.type === 'arc' || m.shape.type === 'line')
+        this.strike(u, m, swung ? m.shape : shape, pose, e.faint)
         return
       }
       case 'blow': {
         const w = b.blows.find((o) => o.id === e.id)
-        if (w) this.strike(b.units[w.ownerId], b.move(w.moveId), w.shape, w.pose)
+        if (w) this.strike(b.units[w.ownerId], b.move(w.moveId), w.shape, w.pose, b.isFaint(w.serial))
         return
       }
       case 'brace':
@@ -145,8 +147,8 @@ export class Fx {
         if (this.soaked === to.id) this.shield(to, a)
         this.soaked = -1
         if (m.pull !== undefined && to.action.type === 'stun') this.play(0.3, (q) => this.vine(from, this.at(to), 1 - q))
-        // 押し出す特性は、押された向きをくの字で示す
-        if (b.traitOf(from, m).push && to.action.type === 'stun') this.shoved(to, a + Math.PI)
+        // 押し出す特性は、押された向きをくの字で示す。気力が足りない技は押さない
+        if (b.traitOf(from, m).push && !e.faint && to.action.type === 'stun') this.shoved(to, a + Math.PI)
         return
       }
       case 'dodge': {
@@ -162,13 +164,13 @@ export class Fx {
     }
   }
 
-  /** 範囲が当たり始めた瞬間 */
-  private strike(u: Unit, m: Move, shape: Shape, pose: Pose): void {
+  /** 範囲が当たり始めた瞬間。faint: 気力が足りない通常技 */
+  private strike(u: Unit, m: Move, shape: Shape, pose: Pose, faint: boolean): void {
     if (shape.type === 'shot' || shape.type === 'none') return
     const big = m.kind === 'big'
     const ours = u.team === this.team
     // 動いていく当たりと、何回も当たる技は、全体が一度に当たるように見せない
-    if (!sweeps(m, shape) && !m.times) this.flash(shapePairs(shape, pose), big ? this.marks.danger : ours ? this.marks.ally : this.marks.enemy, (m.active + (big ? 4 : 5)) / 60, !big && shape.type === 'arc', big && ours ? 0.5 : 1)
+    if (!sweeps(m, shape) && !m.times) this.flash(shapePairs(shape, pose), big ? this.marks.danger : ours ? this.marks.ally : this.marks.enemy, (m.active + (big ? 4 : 5)) / 60, !big && shape.type === 'arc', big && ours ? 0.5 : 1, faint)
     if (!big) return
     // 芽、いばら、根、つるは、だれが出しても葉の色
     const t = this.tones('grass')
@@ -204,7 +206,9 @@ export class Fx {
   }
 
   /** 範囲が光って消える。弧は、外側の縁で届く所を示し、中ほどを厚くして刃に見せる。どの形も、初めは当たる所の全部を見せる */
-  private flash(pairs: Pairs, tone: THREE.Color, life: number, blade: boolean, thin: number): void {
+  private flash(pairs: Pairs, tone: THREE.Color, life: number, blade: boolean, thin: number, faint = false): void {
+    // 気力が足りない技は、届く所の縁に、細く暗いすじだけを残す
+    if (faint) return this.play(life * 0.6, () => this.patch(pairs, tone, 0.4, 8.2, blade ? (k) => 1 - 0.12 * Math.sin(k * Math.PI) : 0.88))
     this.play(life, (p) => {
       const q = 1 - p
       // 弧は振り始めた側から、ほかは根元から消して、勢いの向きを出す
