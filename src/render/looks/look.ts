@@ -1,6 +1,6 @@
 import type * as THREE from 'three'
 import type { Form } from '../../sim/types.ts'
-import type { Holes, Skin } from '../materials.ts'
+import type { Holes, Skin, Slant } from '../materials.ts'
 import type { Figure, Kit } from '../figure.ts'
 import type { Garden } from '../garden.ts'
 
@@ -17,8 +17,8 @@ export interface Palette {
   danger: string
 }
 
-/** 体の影。slant: 高さ1あたり、影が地面をずれる量 [x, z] / cast: 落ちる影の濃さ / contact: 足元の丸い影の濃さ */
-export interface ShadowStyle { slant: [number, number]; cast: number; contact: number }
+/** 体の影。slant: 影の倒れ方 / cast: 落ちる影の濃さ / contact: 足元の丸い影の濃さ */
+export interface ShadowStyle { slant: Slant; cast: number; contact: number }
 
 /**
  * 画風。色、材質、体の形、庭の見せ方だけを決める。

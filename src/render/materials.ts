@@ -111,17 +111,27 @@ export function soften(g: THREE.BufferGeometry): THREE.BufferGeometry {
   return g
 }
 
+/** 影の倒れ方。[x, z]: どこでも同じ向き(月)。高さ1あたりのずれ / lamp: 火の場所から外へ倒れる。max は高さ1あたりのずれの上限 */
+export type Slant = [number, number] | { lamp: THREE.Vector3; max: number }
+
 /** 地面に落ちる影。形を光の向きに押しつぶして描く。重なっても濃くならない */
 export class CastShadow extends THREE.ShaderMaterial {
-  constructor(c: THREE.Color, opacity: number, slant: [number, number]) {
+  constructor(c: THREE.Color, opacity: number, slant: Slant) {
     super({
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
       stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp,
-      uniforms: { col: { value: c.clone() }, opacity: { value: opacity }, slant: { value: new THREE.Vector2(...slant) } },
-      vertexShader: `uniform vec2 slant;
+      uniforms: {
+        col: { value: c.clone() }, opacity: { value: opacity },
+        slant: { value: Array.isArray(slant) ? new THREE.Vector2(...slant) : new THREE.Vector2() },
+        lamp: { value: Array.isArray(slant) ? new THREE.Vector4() : new THREE.Vector4(...slant.lamp.toArray(), slant.max) },
+      },
+      vertexShader: `uniform vec2 slant; uniform vec4 lamp;
         void main(){
           vec4 w = modelMatrix * vec4(position, 1.0);
-          w.xz += slant * max(w.y, 0.0);
+          vec2 s = slant;
+          // 火から遠いほど、影は長く倒れる
+          if (lamp.w > 0.0) { vec2 away = w.xz - lamp.xz; float far = length(away); s = away / max(far, 1.0) * min(far / lamp.y, lamp.w); }
+          w.xz += s * max(w.y, 0.0);
           w.y = 0.0;
           gl_Position = projectionMatrix * viewMatrix * w;
         }`,
