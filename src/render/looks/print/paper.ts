@@ -151,17 +151,16 @@ export class Paper extends Toon {
   constructor(ramp: readonly string[], holes: Holes, ink: THREE.Color) {
     super(ramp, holes, MOON, [0.66, 0.3])
     this.uniforms.ink = { value: ink }
-    this.uniforms.carve = { value: 0 }
     if (!Paper.plates.has(holes)) { plate = (plate % 254) + 2; Paper.plates.set(holes, plate) }
     this.stencilWrite = true
     this.stencilRef = Paper.plates.get(holes)!
     this.stencilZPass = THREE.ReplaceStencilOp
-    this.vertexShader = `attribute vec3 edge; attribute float paint; varying vec3 vN; varying vec3 vE; varying float vK; varying vec2 vH;
+    this.vertexShader = `attribute vec3 edge; attribute float paint; varying vec3 vN; varying vec3 vE; varying float vK;
       void main(){ vN = normalize(normalMatrix * normal); vE = edge; vK = paint;
-        vec4 p = modelViewMatrix * vec4(position, 1.0); vH = p.xy - modelViewMatrix[3].xy; gl_Position = projectionMatrix * p; }`
-    this.fragmentShader = `uniform vec3 cols[3]; uniform vec3 light; uniform vec2 steps; uniform vec3 tint; uniform float tintAmount; uniform float fade; uniform vec3 ink; uniform float carve;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`
+    this.fragmentShader = `uniform vec3 cols[3]; uniform vec3 light; uniform vec2 steps; uniform vec3 tint; uniform float tintAmount; uniform float fade; uniform vec3 ink;
       varying vec3 vN; varying float vK;
-      ${HOLE_GLSL} ${EDGE_GLSL} ${CARVE_GLSL}
+      ${HOLE_GLSL} ${EDGE_GLSL}
       void main(){
         if (holed()) discard;
         vec2 c = mod(floor(gl_FragCoord.xy), 2.0);
@@ -169,12 +168,11 @@ export class Paper extends Toon {
         float d = dot(normalize(vN), light);
         int k = vK > 0.5 ? int(vK + 0.5) - 1 : d > steps.x ? 2 : d > steps.y ? 1 : 0;
         // 墨は、光りや赤い点滅の間も墨のまま残し、形を読めるようにする
-        if (k == 3 || keyed(1.0) || (carve > 0.5 && k == 0 && carved())) { gl_FragColor = vec4(ink, 1.0); return; }
-        gl_FragColor = vec4(mix(k == 2 ? cols[2] : k == 1 ? cols[1] : cols[0], tint, tintAmount), 1.0);
+        if (k == 3 || keyed(1.0)) { gl_FragColor = vec4(ink, 1.0); return; }
+        // 光りと赤い点滅は、陰の面ほど濃く乗せる。明るい面は元の色が残り、溜めの間も部品を見分けられる
+        gl_FragColor = vec4(mix(k == 2 ? cols[2] : k == 1 ? cols[1] : cols[0], tint, tintAmount * (k == 2 ? 0.4 : k == 1 ? 0.75 : 1.0)), 1.0);
       }`
   }
-  /** 陰の面に彫り目を入れる。面の広い、大きい体だけに使う */
-  carve(): void { this.uniforms.carve.value = 1 }
 }
 
 /** 体の前に重なる部品の、墨の縁取り。自分の体の上にだけ出るので、外側の味方・敵の色を汚さない */

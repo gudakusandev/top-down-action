@@ -7,7 +7,7 @@ import { moonGarden } from './moon/garden.ts'
 export function makeMoon(palette: Palette): Look {
   return {
     palette,
-    shadow: { slant: SLANT, cast: 0.62, contact: 0.5 },
+    shadow: { slant: SLANT, cast: 0.48, contact: 0.5 },
     skin: (ramp, holes) => new Clay(ramp, holes),
     figure: figures(palette),
     garden: (R) => moonGarden(palette, R),

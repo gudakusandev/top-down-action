@@ -197,8 +197,9 @@ const small: Model = {
 }
 
 const AHEAD = new THREE.Vector3(1, 0, 0)
-/** 腕の形の長さ */
+/** 腕の形の長さと、肩の側の太さ */
 const ARM = 30
+const SHOULDER = 13
 
 /** 巨大:石の体。岩を積んだ背と、2本の角。背に苔がたまり、大きな葉がのびる。太い腕の先は、丸い岩のこぶし */
 const huge: Model = {
@@ -221,7 +222,7 @@ const huge: Model = {
       moss: mold(moss, [-52, 0, -42], [10, 64, 42], 3.5, all, 6),
       leaves: lump([[0.55, 32, 11, 4], [-0.7, 27, 10, -4]].map(([turn, l, w, z]) => petal(l, (t) => w * Math.sin(Math.PI * t ** 0.8) ** 0.8, 2.6, (t) => 15 * Math.sin(Math.PI * t * 0.8) - 6 * t).rotateY(turn).translate(0, 0, z))),
       paw: mold(paw, [-14, -9, -16], [21, 13, 16], 3.4),
-      arm: mold(pressed(rope([[0, 0, 0], [ARM, 0, 0]], 13, 6.5), 0.8, 4), [-14, -14, -14], [ARM + 10, 14, 14], 4.8),
+      arm: mold(pressed(rope([[0, 0, 0], [ARM, 0, 0]], SHOULDER, 6.5), 0.8, 4), [-14, -14, -14], [ARM + 10, 14, 14], 4.8),
       ...eyes(body, [26, 26, 0], 0.5, 0.76, 4.6),
     }
   },
@@ -249,9 +250,12 @@ const huge: Model = {
           const raised = Math.min(1, Math.max(0, (at.y - 9) / 22))
           at.z += ((i ? 42 : -42) - at.z) * raised
           // こぶしがどこへ動いても、腕が肩からつながる
+          arm.position.set(6, 22, i ? 25 : -25)
           way.subVectors(at, arm.position)
-          arm.scale.x = (way.length() - 6) / ARM // 先がこぶしの上へ突き抜けない長さ
+          // 先はこぶしの上へ突き抜けない長さまで。伸ばしたぶん前へずらし、肩の丸みが体の反対側へ突き出ないようにする
+          arm.scale.x = (way.length() - 6 + SHOULDER) / (ARM + SHOULDER)
           arm.quaternion.setFromUnitVectors(AHEAD, way.normalize())
+          arm.position.addScaledVector(way, SHOULDER * (arm.scale.x - 1))
         })
       },
     }

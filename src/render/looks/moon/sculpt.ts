@@ -30,10 +30,6 @@ export const rope = (pts: V3[], r0: number, r1: number): Clod => {
     return best
   }
 }
-export const block = ([cx, cy, cz]: V3, [hx, hy, hz]: V3, round: number): Clod => (x, y, z) => {
-  const [a, b, c] = [Math.abs(x - cx) - hx + round, Math.abs(y - cy) - hy + round, Math.abs(z - cz) - hz + round]
-  return Math.hypot(Math.max(a, 0), Math.max(b, 0), Math.max(c, 0)) + Math.min(Math.max(a, b, c), 0) - round
-}
 /** 縦に立つ柱。下と上で太さが違ってよい。sides が 0 なら丸、3以上なら角柱 */
 export const pillar = (y0: number, y1: number, r0: number, r1: number, round: number, sides = 0, turn = 0): Clod => (x, y, z) => {
   let r = Math.hypot(x, z)
@@ -46,8 +42,6 @@ export const pillar = (y0: number, y1: number, r0: number, r1: number, round: nu
   const cap = Math.abs(y - (y0 + y1) / 2) - (y1 - y0) / 2 + round
   return Math.hypot(Math.max(side, 0), Math.max(cap, 0)) + Math.min(Math.max(side, cap), 0) - round
 }
-/** 寝かせた輪 */
-export const hoop = (R: number, r: number): Clod => (x, y, z) => Math.hypot(Math.hypot(x, z) - R, y) - r
 
 /** なめらかに溶かし合わせる。k が大きいほど、つなぎ目が太い */
 export const join = (k: number, ...all: Clod[]): Clod => (x, y, z) => {

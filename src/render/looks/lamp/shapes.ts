@@ -1,7 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { faceted } from '../../garden.ts'
-import { soften } from '../../materials.ts'
 
 type V3 = [number, number, number]
 const euler = new THREE.Euler()
@@ -12,6 +11,10 @@ export function place(g: THREE.BufferGeometry, at: V3, rot: V3 = [0, 0, 0], scal
   turn.setFromEuler(euler.set(...rot, 'YZX'))
   return g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(...at), turn, new THREE.Vector3(...scale)))
 }
+
+/** +x へ伸びる形を、dir の向きへ伸ばして置く */
+export const aim = (g: THREE.BufferGeometry, at: V3, [x, y, z]: V3): THREE.BufferGeometry =>
+  place(g, at, [0, Math.atan2(-z, x), Math.atan2(y, Math.hypot(x, z))])
 
 /** 描く回数を減らすため、同じ材質の形を1つにまとめる */
 export function merge(list: THREE.BufferGeometry[]): THREE.BufferGeometry {
@@ -59,42 +62,23 @@ export function rock(r: number, seed: number, detail = 0, rough = 0.16): THREE.B
 /** 角ばった柱や円すい */
 export const prism = (top: number, bottom: number, h: number, n: number): THREE.BufferGeometry => faceted(new THREE.CylinderGeometry(top, bottom, h, n))
 
-/** 両端が細い三日月。床に寝かせてあり、-x 側が開く */
-export function crescent(r: number, thick: number): THREE.BufferGeometry {
-  const arc = Math.PI * 1.35
-  const g = new THREE.TorusGeometry(r, 1, 6, 14, arc)
+/**
+ * 三日月。半径 outer の円から、+x へ shift ずらした半径 inner の円を切り抜いた形。口は +x、面は +z を向く。
+ * 太い腹と細い先の差をはっきり付ける。同じ太さの輪だと、取っ手や耳当てに見える
+ */
+export function crescent(outer: number, inner: number, shift: number, thick: number): THREE.BufferGeometry {
+  const tip = Math.acos((outer * outer - inner * inner + shift * shift) / (2 * shift * outer))
+  const g = new THREE.TorusGeometry(1, 0.5, 6, 16)
   const p = g.getAttribute('position') as THREE.BufferAttribute
+  const uv = g.getAttribute('uv')
   for (let i = 0; i < p.count; i++) {
-    let a = Math.atan2(p.getY(i), p.getX(i))
-    if (a < -0.01) a += Math.PI * 2
-    const w = thick * Math.sin(Math.PI * Math.min(1, a / arc)) ** 0.7 + 0.15
-    const q = Math.hypot(p.getX(i), p.getY(i)) - r
-    p.setXYZ(i, Math.cos(a) * (r + q * w), Math.sin(a) * (r + q * w), p.getZ(i) * w)
-  }
-  g.rotateZ(-arc / 2).rotateX(-Math.PI / 2)
-  g.computeVertexNormals()
-  return g
-}
-
-/** 立てた月の輪。左上が太く、右下は糸のように細い。同じ太さの輪だと、かごの取っ手に見える */
-export function halo(r: number, thick: number): THREE.BufferGeometry {
-  const g = new THREE.TorusGeometry(r, 1, 6, 30)
-  const p = g.getAttribute('position') as THREE.BufferAttribute
-  for (let i = 0; i < p.count; i++) {
-    const a = Math.atan2(p.getY(i), p.getX(i))
-    const w = 0.55 + (thick - 0.55) * (0.5 + 0.5 * Math.cos(a - 2.1)) ** 1.5
-    // 外の縁は真円のまま、内へだけ太らせる
-    const q = Math.hypot(p.getX(i), p.getY(i)) - r
-    p.setXYZ(i, Math.cos(a) * (r - w + q * w), Math.sin(a) * (r - w + q * w), p.getZ(i) * w)
+    const a = tip + uv.getX(i) * 2 * (Math.PI - tip)
+    const b = uv.getY(i) * Math.PI * 2
+    const near = shift * Math.cos(a) + Math.sqrt(Math.max(0, inner * inner - (shift * Math.sin(a)) ** 2))
+    const half = Math.max(0, outer - near) / 2
+    const r = near + half + half * Math.cos(b)
+    p.setXYZ(i, Math.cos(a) * r, Math.sin(a) * r, Math.sin(b) * Math.min(thick, half))
   }
   g.computeVertexNormals()
-  return g
-}
-
-/** 体へ埋まる側の輪郭線を、内へ引っこめて消す。つなぎ目に線が出ると、口や傷に見える */
-export function seal(g: THREE.BufferGeometry, inside: (x: number, y: number, z: number) => boolean): THREE.BufferGeometry {
-  const p = g.getAttribute('position')
-  const n = soften(g).getAttribute('soft') as THREE.BufferAttribute
-  for (let i = 0; i < p.count; i++) if (inside(p.getX(i), p.getY(i), p.getZ(i))) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i))
   return g
 }

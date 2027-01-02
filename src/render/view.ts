@@ -49,7 +49,7 @@ class UnitView {
     this.body = body
     this.ringBack = new Strip(overlay(c.ink, 0.75), 4)
     this.ring = new Strip(overlay(team, 1), 5)
-    this.ringThrough = new Strip(overlay(team, 0.3, true), 5)
+    this.ringThrough = new Strip(overlay(team, 0.15, true), 5)
     this.zone = new Strip(overlay(team, 0.1), 2)
     this.danger = new Strip(overlay(c.danger, 0.3), 6)
     this.dangerFill = new Strip(overlay(c.danger, 0.5), 7)

@@ -54,25 +54,29 @@ const GROUND = `
   }
   float low = 2.0;
   if (d > -2.0 && s.x > 2.5) {
-    // 縁どりの石。幅も高さも不ぞろいで、ところどころ土に埋もれる。そろえると鎖に見え、射程の線と競う
-    const float N = 74.0;
-    float t = atan(q.y, q.x) / 6.28319 * N, id = floor(t);
-    #define EDGE(i) ((i) + (hash(vec2(mod(i, N), 9.0)) - 0.5) * 0.8)
-    if (t < EDGE(id)) id -= 1.0; else if (t > EDGE(id + 1.0)) id += 1.0;
-    float from = EDGE(id), to = EDGE(id + 1.0), name = mod(id, N), tall = 3.4 + 2.8 * hash(vec2(name, 4.0));
-    vec2 c = vec2((t - (from + to) * 0.5) / (to - from) * 2.0, (d - 3.0 - 3.0 * hash(vec2(name, 2.0))) / tall);
-    bool there = hash(vec2(name, 7.0)) > 0.3 && d < 12.0;
-    float shape = pow(abs(c.x), 2.6) + c.y * c.y;
-    if (there && shape < 0.86) {
-      float a = atan(q.y, q.x), side = dot(c, vec2(-sin(a) * dir.x + cos(a) * dir.y, cos(a) * dir.x + sin(a) * dir.y));
-      lv = base + 0.2 + (side > 0.35 ? 0.4 + g1 : side < -0.3 ? -0.9 : 0.0);
-      most = 7.0;
-    } else if (there && shape < 1.3) lv -= 1.2;
-    else if (d > 3.0) {
+    if (d > 3.0) {
       // 戦場の外。草の根もとが立てに並ぶ暗がり。灯籠のまわりだけは、いちばん明るい
       float blades = noise(vec2(q.x / 3.0, q.y / 15.0) + 300.0);
       lv += (blades - 0.5) * 1.1 - 1.2 * (1.0 - smoothstep(0.45, 0.8, g1)) - smoothstep(40.0, 190.0, d) * 0.6 * (1.0 - g1);
       most = 7.0; low = 1.0;
+    }
+  }
+  // 縁石。戦場のふちを、切れ目なく1周する。体が止まる所がその内側の線。
+  // 長さと太さを不ぞろいにして、細い橙や青緑の射程の線と見分ける
+  float e = length(q) - R;
+  if (e > 0.0 && e < 9.0) {
+    const float N = 42.0;
+    float t = atan(q.y, q.x) / 6.28319 * N, id = floor(t);
+    #define END(i) ((i) + (hash(vec2(mod(i, N), 9.0)) - 0.5) * 0.7)
+    if (t < END(id)) id -= 1.0; else if (t > END(id + 1.0)) id += 1.0;
+    float wide = 4.6 + 1.8 * hash(vec2(mod(id, N), 4.0)), gap = min(t - END(id), END(id + 1.0) - t) * 6.28319 * R / N;
+    if (e > wide) { lv -= 1.6; low = 1.0; }
+    else if (gap < 0.8) lv -= 1.2;
+    else {
+      // 内側の角だけが光を拾う。灯籠の側は火の色、遠い側は月の色
+      bool lip = e < 2.2;
+      if (lip && g1 + (mesh(q) - 0.5) * 0.1 < 0.34) { gl_FragColor = vec4(moonlit, 1.0); return; }
+      lv = max(base, 3.0) + (lip ? 2.0 : 0.7); most = 7.0;
     }
   }
   k = int(clamp(floor(lv + 0.5 + (mesh(q) - 0.5) * mix(0.45, 0.85, smoothstep(0.15, 0.4, g1))), low, most));`
@@ -327,7 +331,7 @@ function specks(p: Palette, flame: Flame, time: THREE.IUniform): THREE.Points {
 export function lampGarden(p: Palette, R: number, flame: Flame): Garden {
   const group = new THREE.Group()
   const time = { value: 0 }
-  group.add(soil(p, R, GROUND, { flame }, `${LIGHT_GLSL} ${STEP_GLSL}`))
+  group.add(soil(p, R, GROUND, { flame, moonlit: { value: color(p.species.stone[1]) } }, `uniform vec3 moonlit; ${LIGHT_GLSL} ${STEP_GLSL}`))
 
   const mat = gardenMaterial(p, flame, time)
   const add = (g: THREE.BufferGeometry, m: THREE.Material, order = 0): THREE.Mesh => {
