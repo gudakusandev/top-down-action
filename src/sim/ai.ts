@@ -18,6 +18,10 @@ const MEMORY = 900
 const WARY = 0.95
 /** 1発でほとんど持っていかれる技を、よける割合の上乗せ */
 const DEADLY = 0.35
+/** 通常技の構えがこれより長い(ティック)距離では、相手の大技を止めに行っても間に合わない */
+const SLOW = 13
+/** 止められない大技を、よける割合の上乗せ */
+const HELPLESS = 0.4
 /** 狙っていない敵が、これより近ければ離れる(縁から縁) */
 const CROWD = 46
 /** 狙っている相手よりこれだけ近い敵が居れば、狙いを移す */
@@ -26,6 +30,12 @@ const NEARER = 24
 const ORBIT = 0.5
 /** 背中を取ろうとして、手を出さずに回る長さの上限(ティック) */
 const PATIENCE = 60
+/** 居たい距離よりこれだけ遠ければ、弾は前へよける */
+const ADVANCE = 40
+/** 届く技があっても撃たずに詰め続ける長さの上限(ティック)。逃げ続ける相手には、ここから撃つ */
+const CHASE = 30
+/** 相手が居ない間、中央からこれより離れていれば戻る */
+const HOME = 70
 /** 危険な範囲の外を、ここまで先まで探す。巨大な体でも外に届く長さ */
 const REACH_OUT = 162
 
@@ -45,6 +55,8 @@ export class Ai implements Brain {
   private strafeUntil = 0
   /** 背中を取ろうと回り始めた時刻 */
   private circleFrom = 0
+  /** 撃たずに詰め始めた時刻。詰めていなければ-1 */
+  private chaseFrom = -1
   private resting = false
   private judged = new Map<string, boolean>()
   private dodgeAt = -1
@@ -79,11 +91,12 @@ export class Ai implements Brain {
   think(b: Battle, me: Unit, order: Order | null = null): Input {
     const out: Input = { mx: 0, mz: 0, normal: false, big: false, dodge: false, lock: false }
     const foe = b.target(me)
-    if (me.hp <= 0 || !foe) return out
+    if (me.hp <= 0) return out
     this.sight = Sight.of(b)
     this.sight.look(b)
-    this.foeId = foe.id
+    this.foeId = foe ? foe.id : -1
     if (this.profile.idle) return out
+    if (!foe) { this.regroup(b, me, out); return out }
 
     const data = b.data
     const form = b.form(me)
@@ -149,6 +162,21 @@ export class Ai implements Brain {
     return out
   }
 
+  /** 次の相手が出てくるまで。飛んでいる弾はよけながら、広く動ける中央へ戻る */
+  private regroup(b: Battle, me: Unit, out: Input): void {
+    this.watchThreats(b, me, out)
+    if (this.evade && b.tick < this.evade.until) {
+      out.mx = this.evade.x
+      out.mz = this.evade.z
+      return
+    }
+    this.evade = null
+    const d = Math.hypot(me.x, me.z)
+    if (d < HOME) return
+    out.mx = (-me.x / d) * 0.7
+    out.mz = (-me.z / d) * 0.7
+  }
+
   /** ずっと近い敵が別に居れば、狙いを移す */
   private relock(b: Battle, me: Unit, gap: number, out: Input): void {
     if (b.tick < this.nextLock) return
@@ -159,7 +187,7 @@ export class Ai implements Brain {
 
   /** 満タンでも1発でほとんど持っていかれる技か。大きさの違う相手との戦いで効く */
   private deadly(b: Battle, me: Unit, foe: Unit, m: Move): boolean {
-    return m.power * b.form(foe).stats.power >= b.form(me).stats.hp * 0.75
+    return m.power * b.form(foe).stats.power >= me.maxHp * 0.75
   }
 
   /** 1つの危険につき1回だけ、避けるかどうかを決める */
@@ -207,7 +235,7 @@ export class Ai implements Brain {
       zones.push({ m, pose })
       const d = distToShape(m.shape, pose, me.x, me.z)
       if (d >= r + 4) continue
-      const extra = m.kind === 'big' ? this.profile.wary + this.profile.habit * (this.bigs.filter((v) => v.id === o.id).length - 1) + (this.deadly(b, me, o, m) ? DEADLY : 0) : 0
+      const extra = m.kind === 'big' ? this.profile.wary + this.profile.habit * (this.bigs.filter((v) => v.id === o.id).length - 1) + (this.deadly(b, me, o, m) ? DEADLY : 0) + (b.move(b.currentMoves(me).normal).windup > SLOW ? HELPLESS : 0) : 0
       if (!(friend ? this.judge(`a${old.serial}`, 0, this.profile.mind) : this.judge(`m${old.serial}`, extra))) continue
       soon = Math.min(soon, left)
       deepest = Math.max(deepest, r + 4 - d)
@@ -236,7 +264,20 @@ export class Ai implements Brain {
       const ticks = (along - r) / (sh.speed / 60)
       const walk = (r + sh.radius + 2 - Math.abs(side)) / (b.form(me).stats.speed / 60)
       this.evade = { x: -s.dz * sign, z: s.dx * sign, until: b.tick + 5 }
-      if (walk > ticks && ticks < 7 && canDodge && me.energy > b.data.rules.energy.max * 0.35) out.dodge = true
+      // 休んでいる間は歩いてよけるだけにする。回避に使うと、いつまでも気力が戻らない
+      if (walk > ticks && ticks < 7 && canDodge && !this.resting && me.energy > b.data.rules.energy.max * 0.35) {
+        out.dodge = true
+        // 詰めたいときは、弾をすり抜けて斜め前へ。横へよけてばかりだと、いつまでも近づけない
+        const foe = this.foeId >= 0 ? b.units[this.foeId] : null
+        if (foe && b.gap(me, foe) > this.wantGap + ADVANCE) {
+          const d = Math.hypot(foe.x - me.x, foe.z - me.z) || 1
+          this.evade.x += (1.5 * (foe.x - me.x)) / d
+          this.evade.z += (1.5 * (foe.z - me.z)) / d
+          const l = Math.hypot(this.evade.x, this.evade.z) || 1
+          this.evade.x /= l
+          this.evade.z /= l
+        }
+      }
     }
   }
 
@@ -452,7 +493,11 @@ export class Ai implements Brain {
     // 詰めたい距離より遠く、ここで撃っても見合わないなら、足を止めずに進む
     const here = this.value(b.data, b.form(me), gap, me.energy)
     const goal = this.value(b.data, b.form(me), this.wantGap, me.energy)
-    if (!this.back && gap > this.wantGap + 16 && here < goal * 0.45) {
+    const short = gap > this.wantGap + 16 || (gap > this.wantGap && me.band !== plainBand(b.form(me), this.wantGap))
+    const closing = !this.back && short && here < goal * 0.45
+    if (!closing) this.chaseFrom = -1
+    else if (this.chaseFrom < 0) this.chaseFrom = b.tick
+    if (closing && b.tick - this.chaseFrom < CHASE) {
       if (gap > this.wantGap + 50 && ex > 0.55 && this.rng() < this.profile.dashIn) {
         const a = Math.atan2(foe.z - me.z, foe.x - me.x) + this.strafeDir * 0.35
         out.dodge = true
@@ -492,6 +537,7 @@ export class Ai implements Brain {
       if (me.energy >= m.cost && (sure || !this.back && (many > 1 || inside(m, 6)) && this.rng() < (open ? Math.min(1, this.profile.bigChance * 1.6) : this.profile.bigChance * 0.5) * Math.max(1, many ** 2))) {
         out.big = true
         this.back = false
+        this.chaseFrom = -1
         this.nextAttack = b.tick + b.totalTicks(m) + this.wait()
         return
       }
@@ -511,6 +557,7 @@ export class Ai implements Brain {
     if ((this.back || ex >= need && !this.resting) && inside(n, 2)) {
       out.normal = true
       this.back = false
+      this.chaseFrom = -1
       this.nextAttack = b.tick + b.totalTicks(n) + this.wait()
       return
     }

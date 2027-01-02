@@ -21,6 +21,8 @@ export function openShare(b: Battle, me: Unit, wall: boolean): number {
     const dz = Math.sin(a)
     if (wall && Math.hypot(me.x + dx * WALL, me.z + dz * WALL) > lim) continue
     const shut = foes.some((o) => {
+      // 自分より小さい相手は、押しのけて歩ける
+      if (b.form(o).radius < r) return false
       const rx = o.x - me.x
       const rz = o.z - me.z
       const along = rx * dx + rz * dz

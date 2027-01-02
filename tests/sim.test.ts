@@ -91,23 +91,23 @@ describe('切り返し', () => {
 
 describe('連打', () => {
   const d = loadData()
-  /** 勝った回数。時間切れも、負けなかったとして数える */
+  /** 負けなかった割合(%)。時間切れも入れる */
   const wins = (me: string, bot: string, foe: string): number => {
     let n = 0
-    for (let i = 0; i < 40; i++) {
-      const w = runDuel(d, { form: me, ai: bot }, { form: foe, ai: 'standard' }, i).winner
-      if (w === 0 || w === null) n++
-    }
-    return n
+    for (let i = 0; i < 120; i++) if (runDuel(d, { form: me, ai: bot }, { form: foe, ai: 'standard' }, i).winner !== 1) n++
+    return (100 * n) / 120
   }
-  /** 40回のうち、負けなくてよい回数。1〜3つ目の組は、直す前はどれも20回以上勝てた打ち方 */
+  /** 上限は、いまの割合に10%ほどの余裕を足したもの。どれも半分は超えさせない */
   it.each([
-    ['test_near', 'tap4', 'test_near', 9], ['test_near', 'tap7', 'test_near', 12], ['test_near', 'tap7c', 'test_near', 17], ['test_near', 'tap_slow', 'test_near', 12],
-    ['test_near', 'tap_gate', 'test_far', 12], ['test_near', 'tap_slow', 'test_far', 10], ['test_near', 'tap_nnd', 'test_far', 19], ['test_near', 'tap_beat2', 'test_far', 11], ['test_near', 'tap_beat1', 'test_far', 18],
-    ['test_far', 'tap4', 'test_near', 18], ['test_far', 'tap7', 'test_near', 18], ['test_far', 'tap4c', 'test_near', 17], ['test_far', 'tap7c', 'test_near', 18],
-    ['test_far', 'tap4', 'test_far', 6], ['test_far', 'tap7', 'test_far', 6], ['test_far', 'tap_gate', 'test_far', 15], ['test_far', 'tap_slow', 'test_far', 10], ['test_far', 'tap_poke', 'test_far', 15], ['test_far', 'tap_both', 'test_far', 17],
-    ['test_near', 'tap_both', 'test_near', 15], ['test_near', 'tap_both', 'test_far', 16], ['test_near', 'tap_beat2', 'test_near', 18], ['test_far', 'tap_pair', 'test_near', 17],
-  ])('%s の %s は、%s の「ふつう」に %i 回を超えて勝てない', (me, bot, foe, most) => expect(wins(me, bot, foe)).toBeLessThanOrEqual(most))
+    ['test_near', 'tap4', 'test_near', 20], ['test_near', 'tap7', 'test_near', 25], ['test_near', 'tap7c', 'test_near', 30], ['test_near', 'tap_slow', 'test_near', 25],
+    ['test_near', 'tap_gate', 'test_far', 35], ['test_near', 'tap_slow', 'test_far', 20], ['test_near', 'tap_nnd', 'test_far', 45], ['test_near', 'tap_beat2', 'test_far', 20],
+    ['test_near', 'tap_beat1', 'test_far', 30], ['test_far', 'tap4', 'test_near', 40], ['test_far', 'tap7', 'test_near', 50], ['test_far', 'tap4c', 'test_near', 40],
+    ['test_far', 'tap7c', 'test_near', 50], ['test_far', 'tap4', 'test_far', 10], ['test_far', 'tap7', 'test_far', 10], ['test_far', 'tap_gate', 'test_far', 20],
+    ['test_far', 'tap_slow', 'test_far', 20], ['test_far', 'tap_poke', 'test_far', 30], ['test_far', 'tap_both', 'test_far', 30], ['test_near', 'tap_both', 'test_near', 30],
+    ['test_near', 'tap_both', 'test_far', 40], ['test_near', 'tap_beat2', 'test_near', 50], ['test_far', 'tap_pair', 'test_near', 45], ['test_small', 'tap4', 'test_small', 30],
+    ['test_small', 'tap_beat2', 'test_small', 45], ['test_small', 'tap_pair', 'test_small', 45], ['test_small', 'tap_both', 'test_small', 45], ['test_huge', 'tap4', 'test_huge', 15],
+    ['test_huge', 'tap4c', 'test_huge', 30], ['test_huge', 'tap_pair', 'test_huge', 50],
+  ])('%s の %s は、%s の「ふつう」に %i%% を超えて勝てない', (me, bot, foe, most) => expect(wins(me, bot, foe)).toBeLessThanOrEqual(most))
 })
 
 describe('敵の考え方', () => {
@@ -220,7 +220,7 @@ describe('敵の考え方', () => {
   it('別の相手の大技には、慣れを持ち越さない', () => {
     const hits = (practice: number): number => {
       let n = 0
-      for (let seed = 0; seed < 80; seed++) {
+      for (let seed = 0; seed < 240; seed++) {
         const b = new Battle(d, [{ team: 0, formId: 'test_near', x: 0, z: 0 }, { team: 1, formId: 'test_near', x: 32, z: 0 }, { team: 1, formId: 'test_near', x: -32, z: 0 }])
         const brain = new Ai({ ...d.ai.standard, habit: 0.6, dodgeSkill: 0.1, wary: 0 }, seed)
         for (let k = 0; k <= practice; k++) {

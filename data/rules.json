@@ -11,6 +11,7 @@
   "stagger": { "guardTicks": 28, "knockDecay": 0.8, "size": { "min": 0.4, "max": 1.4 } },
   "dodge": { "cost": 24, "ticks": 13, "invuln": 10, "recovery": 8, "distance": 66, "just": { "on": true, "ticks": 8, "energy": 18 } },
   "lockCycleTicks": 90,
+  "pushMax": 6,
   "relief": { "wait": 50, "enter": 34 },
   "team": { "limits": [60, 90], "max": 6 },
   "swarm": {

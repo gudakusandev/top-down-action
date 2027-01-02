@@ -40,7 +40,7 @@ export function run(data: GameData, battle: Battle, ais: [string, string], seed:
   }
   const damageByMove: Record<string, number> = {}
   for (const h of battle.hits) damageByMove[h.moveId] = (damageByMove[h.moveId] ?? 0) + h.damage
-  const ratio = (team: number): number => battle.lead(team).hp / battle.form(battle.lead(team)).stats.hp
+  const ratio = (team: number): number => battle.lead(team).hp / battle.lead(team).maxHp
   return {
     winner: battle.winner as 0 | 1 | null,
     ticks: battle.tick,
@@ -82,7 +82,9 @@ export function runSwarm(data: GameData, a: Team, foes: Team, seed: number): Swa
     const me = b.lead(0)
     const pack = b.units.filter((u) => u.team === 1 && u.hp > 0)
     const acts = pack.map((u) => (u.action.type === 'move' ? { m: b.move(u.action.moveId), t: u.action.t } : null)).filter((v) => v !== null)
-    attackers = Math.max(attackers, acts.length)
+    // 攻撃している数には、撃った弾がまだ飛んでいる敵も入れる
+    const busy = new Set([...pack.filter((u) => u.action.type === 'move').map((u) => u.id), ...b.shots.filter((s) => s.team === 1).map((s) => s.ownerId)])
+    attackers = Math.max(attackers, busy.size)
     bigs = Math.max(bigs, acts.filter((v) => v.m.kind === 'big' && v.t <= v.m.windup + v.m.active).length)
     const alive = me.hp > 0 && pack.length > 0
     if (alive && pack.length > 1) {

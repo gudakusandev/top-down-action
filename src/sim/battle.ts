@@ -25,6 +25,8 @@ export class Battle {
   reserves: string[][]
   /** 次の1体が出るまでの残り。控えを待っていなければ0 */
   relief: number[]
+  /** 型ごとの、始めたときの体力 */
+  private full: Record<string, number>
   private nextShot = 1
   private nextSerial = 1
 
@@ -33,18 +35,19 @@ export class Battle {
     this.data = data
     this.reserves = [0, 1].map((t) => [...(reserves[t] ?? [])])
     this.relief = [0, 0]
+    this.full = Object.fromEntries(Object.entries(data.forms).map(([id, f]) => [id, f.stats.hp]))
     for (const e of entries) this.place(e)
     for (const u of this.units) this.face(u)
     this.updateRanges(true)
   }
 
   private place(e: Entry): Unit {
-    const form = this.data.forms[e.formId]
+    const hp = this.full[e.formId]
     const u: Unit = {
       id: this.units.length, team: e.team, slot: this.units.filter((o) => o.team === e.team).length, formId: e.formId,
       x: e.x, z: e.z, px: e.x, pz: e.z, vx: 0, vz: 0, kx: 0, kz: 0,
       facing: 0, pfacing: 0,
-      hp: form.stats.hp, energy: this.data.rules.energy.start,
+      hp, maxHp: hp, energy: this.data.rules.energy.start,
       targetId: -1, lockTick: -Infinity, band: 'far', outOfRange: false,
       action: { type: 'idle' }, freeze: 0, staggerGuard: 0, buffer: null, engaged: false,
     }
@@ -201,8 +204,8 @@ export class Battle {
     const ready: number[] = []
     for (const team of [0, 1]) {
       if (this.reserves[team].length === 0 || this.units.some((u) => u.team === team && u.hp > 0)) continue
-      if (this.relief[team] === 0) this.relief[team] = this.data.rules.relief.wait
-      else if (--this.relief[team] === 0) ready.push(team)
+      if (this.relief[team] === 0) this.relief[team] = this.data.rules.relief.wait + 1
+      if (--this.relief[team] === 0) ready.push(team)
     }
     // 同時に出るときは、場所を決めてから並べる。番号の若い方が有利にならないように
     const spots = ready.map((team) => {
@@ -274,6 +277,8 @@ export class Battle {
           a.aimZ = aim.z
           a.dashLeft = aim.dash
           a.dashPerTick = aim.dash / Math.max(1, m.windup - a.t)
+          // 固まる前に押されていた勢いも、ここで止める
+          if (m.kind === 'big') u.kx = u.kz = 0
         }
         // 固めた後は動かない。描いた範囲と当たる範囲をずらさないため
         if (a.aimed) { turning = false; if (a.t < m.windup + m.active) moveScale = 0 }
@@ -520,23 +525,29 @@ export class Battle {
     this.events.push({ type: 'hit', from: from.id, to: to.id, moveId, damage, x: to.x - dx * this.form(to).radius, z: to.z - dz * this.form(to).radius, ko })
   }
 
-  /** 体の押し合い。回避中はすり抜ける */
+  /**
+   * 体の押し合い。回避中はすり抜ける。範囲が固まった大技の最中は動かされず、相手の方が退く。
+   * 深く重なっていても一度には離さない。体が瞬間移動して見えるため
+   */
   private separate(): void {
     for (let i = 0; i < this.units.length; i++) {
       for (let j = i + 1; j < this.units.length; j++) {
         const a = this.units[i]
         const b = this.units[j]
         if (a.hp <= 0 || b.hp <= 0 || a.action.type === 'dodge' || b.action.type === 'dodge') continue
+        const sa = this.committed(a)
+        const sb = this.committed(b)
+        if (sa && sb) continue
         const ra = this.form(a).radius
         const rb = this.form(b).radius
         let dx = b.x - a.x
         let dz = b.z - a.z
         let d = Math.hypot(dx, dz)
-        const over = ra + rb - d
+        const over = Math.min(ra + rb - d, this.data.rules.pushMax)
         if (over <= 0) continue
         if (d < 0.001) { dx = 1; dz = 0; d = 1 }
         // 大きい方ほど動かない
-        const wa = (rb * rb) / (ra * ra + rb * rb)
+        const wa = sa ? 0 : sb ? 1 : (rb * rb) / (ra * ra + rb * rb)
         a.x -= (dx / d) * over * wa
         a.z -= (dz / d) * over * wa
         b.x += (dx / d) * over * (1 - wa)

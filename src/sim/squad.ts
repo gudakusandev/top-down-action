@@ -70,7 +70,10 @@ export class Swarm {
         p.left = b.tick
       }
     }
-    let room = attackers - all.filter((u) => this.posts.get(u.id)!.front).length
+    // 後ろへ代わっても、撃った弾が飛んでいる間は攻めている数に入れる
+    const busy = new Set(all.filter((u) => this.posts.get(u.id)!.front).map((u) => u.id))
+    for (const s of b.shots) if (s.team === this.team) busy.add(s.ownerId)
+    let room = attackers - busy.size
     const rest = all
       .filter((u) => !this.posts.get(u.id)!.front)
       .sort((u, v) => this.posts.get(u.id)!.left - this.posts.get(v.id)!.left || b.gap(u, foe) - b.gap(v, foe))

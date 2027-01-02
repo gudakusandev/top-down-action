@@ -37,6 +37,14 @@
 - 向きと狙う位置は、`active` の `aimLock` ティック前に固まる。危険色の範囲はその後動かない
 - 威力は、撃つ直前の気力で決まる
 
+## 場と控え
+
+- `units` は出た順に増えるだけで、倒れても消さない。番号(`id`)は変わらない
+- `inputs[i]` は `units[i]` の入力。足りない分は何も押していない扱い
+- 「いまの自分」は `lead(team)` で取る。`units[0]` と決めつけない
+- 控えは `reserves[team]` に、出る順で型の名前だけを持つ。AIはこれを見ない
+- AIに動かしてもらうときは `Crew` を1つの側に1つ作る。途中から出た個体の頭も、ここで作られる
+
 ## 計算と表示の分け方
 
 - `src/sim` は Three.js、DOM、`Math.random`、時刻を使わない。同じ種(seed)なら同じ結果になる
@@ -52,7 +60,9 @@
 |---|---|
 | `npm test` | 計算部分の試験 |
 | `npm run autobattle -- 200` | AI同士の自動対戦。1組あたりの回数を渡す。`--only=連打` で、題にその字を含む表だけ |
-| `npm run hunt -- 200` | 相手を見ない連打で、どれだけ勝てるかを探す。1組あたりの秒数を渡す。`--ai=strong` で相手の強さ |
+| `npm run autobattle -- 60 --only=編成60` | 編成の総当たり。出す順もすべて試す。`--set=forms.test_huge.stats.hp=230` で、ファイルを書き換えずに値を試せる |
+| `npm run autobattle -- 60 --only=群れ` | 群れとの戦い。全方向をふさがれた場面を、種と時刻つきで出す |
+| `npm run hunt -- 200` | 相手を見ない連打で、どれだけ勝てるかを探す。1組あたりの秒数を渡す。`--ai=strong` で相手の強さ、`--pair=sn` で1組だけ(s 小型、n 近距離、f 遠距離、h 巨大) |
 | `npm run build` | 1つのHTML(`dist/index.html`)にまとめる |
 | `npm run shots` | 場面ごとのスクリーンショット(先に build) |
 | `npm run touch` | 指の操作を流して確認(先に build) |
@@ -73,4 +83,4 @@
 ## 名前
 
 ヨモリ yomori / 種 species / 型 form / 個体 unit / 火種 spark / 灯火 ember / 気力 energy。
-大きさは size。技は move、通常技は normal、大技は big、回避は dodge、ロックは lock。
+大きさは size。編成は team、控えは reserves、交代は relief、群れは swarm。技は move、通常技は normal、大技は big、回避は dodge、ロックは lock。

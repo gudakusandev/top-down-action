@@ -11,7 +11,9 @@ const option = (k: string): string | undefined => args.find((v) => v.startsWith(
 const seconds = Number(args.find((v) => /^\d+$/.test(v)) ?? 200)
 const ai = option('ai') ?? 'standard'
 const pair = option('pair')
-const FORMS: Record<string, string> = { n: 'test_near', f: 'test_far' }
+const FORMS: Record<string, string> = { n: 'test_near', f: 'test_far', s: 'test_small', h: 'test_huge' }
+/** 費用が同じ組。ほかの組は --pair=sn のように1つずつ */
+const PAIRS = ['nn', 'nf', 'fn', 'ff', 'ss', 'hh']
 
 interface Style { keys: string; hz: number; angle: number; from?: number }
 interface Trial { s: Style; w: number; n: number }
@@ -92,4 +94,4 @@ function hunt(pair: string): void {
 }
 
 if (pair) hunt(pair)
-else for (const p of ['nn', 'nf', 'fn', 'ff']) spawn(process.execPath, [import.meta.filename, String(seconds), `--ai=${ai}`, `--pair=${p}`], { stdio: 'inherit' })
+else for (const p of option('pairs')?.split(',') ?? PAIRS) spawn(process.execPath, [import.meta.filename, String(seconds), `--ai=${ai}`, `--pair=${p}`], { stdio: 'inherit' })

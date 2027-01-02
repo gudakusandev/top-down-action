@@ -70,6 +70,47 @@ async function run(device) {
   await ctx.close()
 }
 
+/** 画面のボタンだけで編成を組み、交代と群れまで進める */
+async function modes() {
+  const ctx = await browser.newContext({ ...devices['iPhone 15 landscape'] })
+  const page = await ctx.newPage()
+  page.on('pageerror', (e) => check('編成と群れでエラーなし', false, String(e)))
+  await page.goto(url)
+  const team = () => page.evaluate(() => [...document.querySelectorAll('[data-drop]')].map((b) => b.textContent.replace(/[0-9]/g, '')))
+  await page.tap('[data-value=team]')
+  while ((await team()).length) await page.tap('[data-drop="0"]')
+  check('編成が空なら始められない', await page.locator('[data-cmd=start]').isDisabled())
+  for (const id of ['test_small', 'test_huge']) await page.tap(`[data-add=${id}]`)
+  check('足した順に並ぶ', (await team()).join() === '小型,巨大型', await team())
+  check('上限いっぱいなら足せない', await page.locator('[data-add=test_small]').isDisabled())
+  await page.tap('[data-cmd=start]')
+  const r = await page.evaluate(async () => {
+    const b = game.battle
+    const first = b.units[0]
+    first.hp = 0
+    first.action = { type: 'down', t: 0 }
+    const until = (f) => new Promise((ok, no) => { const end = b.tick + 400; const go = () => (f() ? ok() : b.tick > end ? no(Error('来ない')) : requestAnimationFrame(go)); go() })
+    await until(() => b.lead(0).id !== first.id)
+    const next = b.lead(0)
+    await until(() => next.action.type !== 'enter')
+    return { from: first.formId, to: next.formId }
+  })
+  check('倒れたら、次に決めたヨモリが出る', r.from === 'test_small' && r.to === 'test_huge', r)
+  const n = await page.evaluate(() => { const q = document.querySelector('.btn-normal').getBoundingClientRect(); return { x: q.x + q.width / 2, y: q.y + q.height / 2 } })
+  const act = page.evaluate(() => new Promise((ok) => { const u = game.battle.lead(0); const end = game.battle.tick + 90; const go = () => (u.action.type === 'move' || game.battle.tick > end ? ok(u.action.type) : requestAnimationFrame(go)); go() }))
+  await page.touchscreen.tap(n.x, n.y)
+  check('交代した後も、同じボタンで技が出る', (await act) === 'move')
+  await page.evaluate(() => game.toMenu())
+  await page.tap('[data-value=swarm]')
+  await page.tap('[data-cmd=start]')
+  const s = await page.evaluate(() => ({ foes: game.battle.units.filter((u) => u.team === 1).length, target: game.battle.units[0].targetId }))
+  check('群れは、始めから全員が場に居る', s.foes > 1, s)
+  const l = await page.evaluate(() => { const q = document.querySelector('.btn-lock').getBoundingClientRect(); return { x: q.x + q.width / 2, y: q.y + q.height / 2 } })
+  await page.touchscreen.tap(l.x, l.y)
+  await page.waitForFunction((t) => game.battle.units[0].targetId !== t, s.target, { timeout: 5000 }).then(() => check('狙い替えボタンで、次の敵へ移る', true), () => check('狙い替えボタンで、次の敵へ移る', false))
+  await ctx.close()
+}
+
 /** AI同士の対戦を何度も始め直し、エラーや、描画の部品の増え続けがないか見る */
 async function soak() {
   const page = await (await browser.newContext({ ...devices['iPhone 15 landscape'] })).newPage()
@@ -85,9 +126,10 @@ async function soak() {
     }
     return seen
   })
-  check('始め直しても、描画の部品が増え続けない', r.at(-1) <= r[1] + 12, r)
+  // 出る型と体数は毎回変わるので、後半の最小が、前半の最大を超えないことで見る
+  check('始め直しても、描画の部品が増え続けない', Math.min(...r.slice(6)) <= Math.max(...r.slice(0, 6)), r)
   check('連続対戦でエラーなし', errors.length === 0, errors)
 }
-await Promise.all([run('iPhone 15 landscape'), run('iPhone 15'), soak()])
+await Promise.all([run('iPhone 15 landscape'), run('iPhone 15'), modes(), soak()])
 await browser.close()
 process.exitCode = bad ? 1 : 0

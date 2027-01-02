@@ -70,6 +70,8 @@ export interface Rules {
   /** ロック切り替えは、まず一番近い敵へ。この間にもう一度押すと、時計回りで次の敵へ移る */
   lockCycleTicks: number
   /** wait: 倒れてから次が出るまで / enter: 出てくる間。無敵で、何もできない */
+  /** 重なった体が、1ティックに押し戻される長さの上限 */
+  pushMax: number
   relief: { wait: number; enter: number }
   /** limits: 合計コストの上限(最初、終盤) / max: 編成の体数の上限 */
   team: { limits: number[]; max: number }
@@ -172,6 +174,8 @@ export interface Unit {
   facing: number
   pfacing: number
   hp: number
+  /** 出たときの体力。途中で調整の値を変えても、この対戦の間は変わらない */
+  maxHp: number
   energy: number
   targetId: number
   /** 最後にロック切り替えを押した時刻 */
