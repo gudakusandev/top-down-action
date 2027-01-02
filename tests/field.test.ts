@@ -63,13 +63,16 @@ describe('歩く', () => {
 })
 
 describe('物に触れる', () => {
-  it('石灯籠は、初めて触れたときに灯り、いつでも開ける', () => {
+  it('石灯籠は、初めて触れたときに灯り、もう一度触れると開く', () => {
     const l = region.lanterns[0]
     const f = field('shigeri', { x: l.x, z: l.z + 40 })
     run(f, 1)
     expect(f.act).toMatchObject({ type: 'lantern', lit: false, ok: true })
-    expect(run(f, 1, { normal: true }).map((n) => n.type)).toEqual(['light', 'open'])
+    expect(run(f, 1, { normal: true }).map((n) => n.type)).toEqual(['light'])
     expect(f.progress.lit).toEqual([l.id])
+    expect(f.act).toBeNull()
+    run(f, 1)
+    expect(f.act).toMatchObject({ type: 'lantern', lit: true })
     expect(run(f, 1, { normal: true }).map((n) => n.type)).toEqual(['open'])
   })
   it('ふさぐ岩は、石がメインの種でなければ砕けない', () => {
@@ -132,6 +135,16 @@ describe('乗り換え', () => {
 })
 
 describe('挑む', () => {
+  it('野生のそばでボタンを押すと、相手を確かめる画面を呼ぶ。まだ始まらない', () => {
+    const s = spot('wing')
+    const f = field('mochizuki', { x: s.x, z: s.z + 80 })
+    run(f, 2)
+    const at = { ...f.progress }
+    expect(run(f, 1, { normal: true }).map((n) => n.type)).toEqual(['call'])
+    expect(f.phase).toBe('walk')
+    expect(f.progress.x).toBe(at.x)
+    expect(f.act).toMatchObject({ type: 'fight' })
+  })
   it('どの型で、どの向きから、どの野生に挑んでも、体が収まる所で、同じだけ離れて始まる', () => {
     for (const s of region.spots) for (const form of ['hanekake', 'shigeri', 'iwakura']) for (const a of [0, 1.6, 3.1, 4.7]) {
       const f = field(form, { x: s.x + Math.cos(a) * 60, z: s.z + Math.sin(a) * 60 })
@@ -229,6 +242,29 @@ describe('挑む', () => {
     const out = f.settle()
     expect(out).toMatchObject({ won: true, spot: null, learned: null, embers: {} })
     expect(f.progress.roster).toEqual(before)
+  })
+})
+
+describe('石灯籠で変える', () => {
+  it('大きな体に替わって収まらなければ、灯籠の前へ出る', () => {
+    const l = region.lanterns[0]
+    // 灯籠と岩の間の、小さな体しか入れない所
+    const tight = { x: 205, z: 566 }
+    const f = field('hanekake', tight)
+    expect(f.me.x).toBe(tight.x)
+    Object.assign(f.progress.roster.embers, { stone: 20, bug: 20 })
+    const y = f.keeper.make('korogan')!
+    f.keeper.roster.lead = y.id
+    f.rebuild(l.id)
+    expect(f.me.formId).toBe(y.id)
+    expect(f.ground.room(f.me.x, f.me.z)).toBeGreaterThanOrEqual(f.form.radius)
+    expect(Math.hypot(f.me.x - l.x, f.me.z - l.z)).toBeLessThan(160)
+  })
+  it('付けた名前が、戦う画面の名前になる', () => {
+    const f = field()
+    f.keeper.rename('y1', 'こけまる')
+    f.assemble()
+    expect(f.walk.form(f.me).name).toBe('こけまる')
   })
 })
 

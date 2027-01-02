@@ -1,4 +1,4 @@
-import type { Band, Form, GameData, Input, Unit } from './types.ts'
+import type { Band, Form, GameData, Input, SimEvent, Unit } from './types.ts'
 import { BANDS, NO_INPUT } from './types.ts'
 import { Ai } from './ai.ts'
 import { Battle } from './battle.ts'
@@ -46,7 +46,7 @@ export interface Progress {
   won: Record<string, number>
 }
 
-/** いま通常技のボタンでできること。ok でなければ、need の種に乗り換えるとできる */
+/** いま通常技のボタンでできること。野生に挑む前には、相手を確かめる画面が開くので、ここでは呼びかけるだけ。ok でなければ、need の種に乗り換えるとできる */
 export type Act =
   | { type: 'fight'; spot: Spot; ok: true }
   | { type: 'lantern'; lantern: Lantern; lit: boolean; ok: true }
@@ -59,6 +59,7 @@ export type Note =
   | { type: 'pick'; x: number; z: number; species: string }
   | { type: 'light'; id: string; x: number; z: number; first: boolean }
   | { type: 'open'; lantern: Lantern }
+  | { type: 'call'; spot: Spot }
   | { type: 'gone'; gate: Gate }
   | { type: 'cross'; crossing: Crossing }
   | { type: 'swap' }
@@ -123,6 +124,8 @@ export class Field {
   private crew: Crew | null = null
   private way: { crossing: Crossing; to: Place; from: Place; t: number } | null = null
   private rng: () => number
+  /** このティックで、場の時間が進んだか */
+  private moved = false
 
   constructor(data: GameData, growth: Growth, region: Region, saved: Progress | null = null) {
     this.base = data
@@ -147,6 +150,8 @@ export class Field {
   get me(): Unit { return this.walk.units[0] }
   /** いま画面に出す場 */
   get battle(): Battle { return this.fight ?? this.walk }
+  /** いまのティックに、場で起きたこと。体を運んでいる間は何も起きない */
+  get events(): SimEvent[] { return this.moved ? this.battle.events : [] }
   get clock(): number { return this.progress.clock }
   /** 歩く場の個体の番号から、どこの野生か。自分なら null */
   spotOf(unit: number): Spot | null { return this.who[unit - 1]?.wild.spot ?? null }
@@ -154,7 +159,7 @@ export class Field {
   /** 手元の個体や、居る野生が変わったら、歩く場を組み直す */
   assemble(): void {
     const forms = { ...this.base.forms }
-    for (const y of this.keeper.roster.yomori) forms[y.id] = this.keeper.form(y)
+    for (const y of this.keeper.roster.yomori) forms[y.id] = { ...this.keeper.form(y), name: this.keeper.title(y) }
     for (const w of this.wilds) w.spot.team.forEach((m, i) => { if (m.swaps?.length) forms[w.forms[i]] = derive(this.base, this.base.forms[m.form], m.swaps) })
     this.data = { ...this.base, forms }
     const { x, z } = this.progress
@@ -171,6 +176,7 @@ export class Field {
 
   step(input: Input): void {
     this.notes = []
+    this.moved = this.phase === 'fight' || this.phase === 'walk'
     this.progress.clock++
     if (this.phase === 'fight') this.stepFight(input)
     else if (this.phase === 'meet') this.stepMeet()
@@ -281,11 +287,13 @@ export class Field {
     const p = this.progress
     if (!act.ok) { this.notes.push({ type: 'denied', need: act.need }); return }
     switch (act.type) {
-      case 'fight': this.challenge(act.spot.id); break
+      case 'fight': this.notes.push({ type: 'call', spot: act.spot }); return
       case 'lantern': {
         const { id, x, z } = act.lantern
-        if (!act.lit) { p.lit.push(id); this.notes.push({ type: 'light', id, x, z, first: true }) }
-        this.notes.push({ type: 'open', lantern: act.lantern })
+        // 初めは灯すだけ。灯りと言葉を見てから、もう一度触れると開く
+        if (act.lit) { this.notes.push({ type: 'open', lantern: act.lantern }); return }
+        p.lit.push(id)
+        this.notes.push({ type: 'light', id, x, z, first: true })
         break
       }
       case 'lamp': p.lit.push(act.lamp.id); this.notes.push({ type: 'light', id: act.lamp.id, x: act.lamp.x, z: act.lamp.z, first: false }); break
@@ -353,6 +361,13 @@ export class Field {
     this.assemble()
     this.notes.push({ type: 'swap' })
     return true
+  }
+
+  /** 石灯籠で編成や個体を変えた後に呼ぶ。大きな体に替わって収まらなければ、灯籠の前へ出る */
+  rebuild(lanternId: string): void {
+    this.assemble()
+    if (this.ground.room(this.progress.x, this.progress.z) < this.form.radius && !this.ride(this.keeper.roster.lead)) this.travel(lanternId)
+    this.look()
   }
 
   /** 灯した石灯籠の前へ移る */

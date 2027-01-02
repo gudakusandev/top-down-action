@@ -7,12 +7,14 @@ export interface Patch { kind: string; x: number; z: number; r: number; half?: n
 export interface Lantern { id: string; name: string; x: number; z: number; yard: { x: number; z: number }; lines: string[] }
 /** 暗がりに置かれた小さな灯り。灯すと、その暗がりはずっと明るくなる */
 export interface Lamp { id: string; x: number; z: number }
-/** 道をふさぐ物。need の種なら取り除ける */
-export interface Gate extends Patch { id: string; need: string }
+/** 道をふさぐ物。need の種なら取り除ける。hint: ほかの種で近づいたときに出す言葉 */
+export interface Gate extends Patch { id: string; need: string; name: string; hint: string }
 /** 水を越えて渡れる所。need の種なら渡れる */
-export interface Crossing { id: string; need: string; a: { x: number; z: number }; b: { x: number; z: number } }
+export interface Crossing { id: string; need: string; name: string; hint: string; a: { x: number; z: number }; b: { x: number; z: number } }
 /** 月の光が届かない所。lamp を灯せば明るくなる。sight: 宿る体のメインの種ごとの、まわりが見える広さ */
-export interface Dark { id: string; x0: number; z0: number; x1: number; z1: number; lamp: string; sight: Record<string, number> }
+export interface Dark { id: string; x0: number; z0: number; x1: number; z1: number; lamp: string; sight: Record<string, number>; hint: string }
+/** 近づくと出す言葉。体の半径が over より大きいときだけ */
+export interface Hint { x: number; z: number; r: number; over: number; text: string }
 export interface Pickup { id: string; x: number; z: number; species: string }
 /** 野生の居る所。x, z は居場所で、戦場の中心でもある。level は動きの巧みさ(data/ai.json) */
 export interface Spot { id: string; x: number; z: number; level: string; team: { form: string; swaps?: Swap[] }[]; rare?: boolean }
@@ -37,6 +39,7 @@ export interface Region {
   gates: Gate[]
   crossings: Crossing[]
   darks: Dark[]
+  hints: Hint[]
   pickups: Pickup[]
   spots: Spot[]
 }
