@@ -196,7 +196,7 @@ export class Body {
     this.inner.rotation.order = 'YXZ'
     this.inner.rotation.z = -c.tilt - c.lean * 0.018
     this.inner.rotation.x = c.roll
-    // 縮んだ分だけ横へ広がる。倒れた体は広げない。立っていた時より大きく見えるため
+    // 縮んだ分だけ横へ広がる。倒れた体は少ししか広げない。立っていた時より大きく見えるため
     const wide = 1 - st * (down ? 0.2 : 0.55)
     this.inner.scale.set(wide, 1 + st, wide)
     const sh = clamp(1 - c.hop / 60, 0.5, 1)

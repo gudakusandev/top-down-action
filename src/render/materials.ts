@@ -90,7 +90,7 @@ export class CastShadow extends THREE.ShaderMaterial {
       vertexShader: `uniform vec4 lamp;
         void main(){
           vec4 w = modelMatrix * vec4(position, 1.0);
-          // 火から遠いほど、影は長く倒れる。頭より高い所の影は詰める。高く上げた手の影が体から離れると、地面の穴に見える
+          // 火から遠いほど、影は長く倒れる。高さ26(中型の頭)より上の影は詰める。高く上げた手の影が体から離れると、地面の穴に見える
           float h = max(w.y, 0.0);
           vec2 away = w.xz - lamp.xz; float far = length(away);
           w.xz += away / max(far, 1.0) * min(far / lamp.y, lamp.w) * (min(h, 26.0) + max(h - 26.0, 0.0) * 0.3);

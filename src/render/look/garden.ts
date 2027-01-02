@@ -85,7 +85,7 @@ const GROUND = `
 function gardenMaterial(p: Palette, flame: Flame, time: THREE.IUniform): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
-    // 最後の2色は、下駄の鼻緒と、月明かりの藍
+    // 最後の2色は、月明かりの藍
     uniforms: { flame, time, g: { value: [...p.ground, p.species.stone[0], p.species.stone[1]].map(color) } },
     vertexShader: `attribute float tone; attribute float sway; varying vec3 vN; varying vec3 vW; varying float vT; uniform float time;
       void main(){
