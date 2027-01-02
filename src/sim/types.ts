@@ -374,6 +374,8 @@ export interface Thing {
   hp: number
   /** 撃つ物の、威力の倍率 */
   mult: number
+  /** この物を置いた技の番号。技で置いた物でなければ0 */
+  serial: number
   /** 撃つ物が、次の相手が出てくるのを待っている残り */
   wait: number
   /** おとりに引きつけられた相手 */

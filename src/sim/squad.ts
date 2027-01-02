@@ -23,6 +23,37 @@ const SWINGS = 2
 /** いちばん広い空きが、これ以上ほかより広くなったら、空ける方角を移す */
 const SWAP = 0.35
 
+/**
+ * その側で、いま攻めている個体と、まだ当たりうる大技の数。
+ * 体から離れた攻撃、飛んでいる弾、撃つ前の花も数える。1つの技は、どこまで続いても1つ
+ */
+export function assault(b: Battle, team: number): { units: Set<number>; bigs: number } {
+  const units = new Set<number>()
+  const bigs = new Set<number>()
+  for (const u of b.units) {
+    const a = u.action
+    if (u.team !== team || u.hp <= 0 || a.type !== 'move') continue
+    units.add(u.id)
+    const m = b.move(a.moveId)
+    if (m.kind === 'big' && a.t <= m.windup + b.liveTicks(m)) bigs.add(a.serial)
+  }
+  for (const s of b.shots) if (s.team === team) units.add(s.ownerId)
+  for (const w of b.blows) {
+    if (w.team !== team || w.echo) continue
+    units.add(w.ownerId)
+    if (b.move(w.moveId).kind === 'big') bigs.add(w.serial)
+  }
+  for (const w of b.things) {
+    const gun = b.spec(w).shoots
+    if (!gun || w.team !== team) continue
+    const next = Math.max(0, Math.ceil((w.t - gun.first) / gun.every))
+    if (next >= gun.times) continue
+    bigs.add(w.serial)
+    if (w.wait === 0 && gun.first + next * gun.every - w.t <= gun.lock) units.add(w.ownerId)
+  }
+  return { units, bigs: bigs.size }
+}
+
 interface Post { front: boolean; since: number; left: number; swings: number; serial: number; big: number }
 
 /**
@@ -70,9 +101,9 @@ export class Swarm {
         p.left = b.tick
       }
     }
-    // 後ろへ代わっても、撃った弾が飛んでいる間は攻めている数に入れる
-    const busy = new Set(all.filter((u) => this.posts.get(u.id)!.front).map((u) => u.id))
-    for (const s of b.shots) if (s.team === this.team) busy.add(s.ownerId)
+    // 後ろへ代わっても、撃った弾や置いた攻撃が残っている間は、攻めている数に入れる
+    const busy = assault(b, this.team).units
+    for (const u of all) if (this.posts.get(u.id)!.front) busy.add(u.id)
     let room = attackers - busy.size
     const rest = all
       .filter((u) => !this.posts.get(u.id)!.front)
@@ -85,16 +116,7 @@ export class Swarm {
 
   /** 大技を構えてよい1体。誰かが構えている間と、相手が縛られていて避けられない間は、ほかには許さない */
   private pickBig(b: Battle, all: Unit[], foe: Unit): Unit | null {
-    if (foe.held > 0) return null
-    const busy = all.filter((u) => {
-      const a = u.action
-      return a.type === 'move' && b.move(a.moveId).kind === 'big' && a.t <= b.move(a.moveId).windup + b.liveTicks(b.move(a.moveId))
-    })
-    // 体から離れて、まだ当たりうる大技も数える
-    const loose = b.blows.filter((w) => w.team === this.team && !w.echo && b.move(w.moveId).kind === 'big').length
-      // 撃ち残しのある花も、1つの大技とみなす
-      + b.things.filter((w) => { const gun = b.spec(w).shoots; return gun && w.team === this.team && w.t < gun.first + gun.every * (gun.times - 1) }).length
-    if (busy.length + loose >= b.data.rules.swarm.bigs) return null
+    if (foe.held > 0 || assault(b, this.team).bigs >= b.data.rules.swarm.bigs) return null
     let best: Unit | null = null
     for (const u of all) {
       const p = this.posts.get(u.id)!

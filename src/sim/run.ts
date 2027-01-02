@@ -3,7 +3,7 @@ import { Ai } from './ai.ts'
 import { openShare, widestHole } from './block.ts'
 import { BOTS } from './bots.ts'
 import type { Battle } from './battle.ts'
-import { type Brain, Crew } from './squad.ts'
+import { type Brain, Crew, assault } from './squad.ts'
 import { duel, swarmBattle, teamBattle } from './teams.ts'
 
 /** ai: data/ai.json の名前か、bots.ts の名前 */
@@ -81,12 +81,9 @@ export function runSwarm(data: GameData, a: Team, foes: Team, seed: number): Swa
   const r = run(data, swarmBattle(data, a.team, foes.team), [a.ai, foes.ai], seed, (b) => {
     const me = b.lead(0)
     const pack = b.units.filter((u) => u.team === 1 && u.hp > 0)
-    const acts = pack.map((u) => (u.action.type === 'move' ? { m: b.move(u.action.moveId), t: u.action.t } : null)).filter((v) => v !== null)
-    // 攻撃している数には、撃った弾がまだ飛んでいる敵も入れる
-    const busy = new Set([...pack.filter((u) => u.action.type === 'move').map((u) => u.id), ...b.shots.filter((s) => s.team === 1).map((s) => s.ownerId)])
-    attackers = Math.max(attackers, busy.size)
-    const loose = b.blows.filter((w) => w.team === 1 && !w.echo && b.move(w.moveId).kind === 'big').length
-    bigs = Math.max(bigs, loose + acts.filter((v) => v.m.kind === 'big' && v.t <= v.m.windup + b.liveTicks(v.m)).length)
+    const busy = assault(b, 1)
+    attackers = Math.max(attackers, busy.units.size)
+    bigs = Math.max(bigs, busy.bigs)
     const alive = me.hp > 0 && pack.length > 0
     if (alive && pack.length > 1) {
       seen++

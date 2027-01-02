@@ -45,7 +45,13 @@ function pushWay(s: Swing, o: Unit): { dx: number; dz: number } {
     const side = -rx * n + rz * c >= 0 ? 1 : -1
     dx = c * 0.5 - n * side
     dz = n * 0.5 + c * side
-  } else if (atTarget(s.shape) && Math.hypot(o.x - s.pose.aimX, o.z - s.pose.aimZ) >= 2) { dx = o.x - s.pose.aimX; dz = o.z - s.pose.aimZ }
+  } else if (atTarget(s.shape)) {
+    const ox = o.x - s.pose.aimX
+    const oz = o.z - s.pose.aimZ
+    if (Math.hypot(ox, oz) >= 2) { dx = ox; dz = oz }
+    // 真上に落ちたときは、落ちてきた向きへ
+    else if (Math.hypot(rx, rz) < 2) { dx = c; dz = n }
+  }
   if (s.m.pull !== undefined) { dx = -rx; dz = -rz }
   const l = Math.hypot(dx, dz) || 1
   return { dx: dx / l, dz: dz / l }
@@ -75,6 +81,13 @@ export class Battle {
   private nextBlow = 1
   private nextThing = 1
   private nextSerial = 1
+  /** 全員を1体ずつ動かしている間か。この間、ほかの個体は、ティックの始めの姿で見る。番号の若い方が有利にならないように */
+  private early = false
+  /** ティックの始めに、消えていた個体 */
+  private gone: boolean[] = []
+  /** 全員が動き終わってから置く物 */
+  private drops: (() => void)[] = []
+  private settled = false
 
   /** reserves: 場の個体が全員倒れたら、先頭から1体ずつ出る */
   constructor(data: GameData, entries: Entry[], reserves: string[][] = []) {
@@ -121,7 +134,13 @@ export class Battle {
   enemies(u: Unit): Unit[] { return this.units.filter((o) => o.team !== u.team && o.hp > 0) }
   /** 体の縁から縁までの距離。重なっていれば0 */
   gap(a: Unit, b: Unit): number {
-    return Math.max(0, Math.hypot(a.x - b.x, a.z - b.z) - this.form(a).radius - this.form(b).radius)
+    const p = this.at(a)
+    const q = this.at(b)
+    return Math.max(0, Math.hypot(p.x - q.x, p.z - q.z) - this.form(a).radius - this.form(b).radius)
+  }
+  /** ほかの個体から見た、その個体の居場所と向き */
+  private at(u: Unit): { x: number; z: number; facing: number } {
+    return this.early ? { x: u.px, z: u.pz, facing: u.pfacing } : u
   }
   nearestEnemy(u: Unit): Unit | null {
     let best: Unit | null = null
@@ -185,7 +204,8 @@ export class Battle {
     const t = a.type === 'move' && a.focus >= 0 && this.units[a.focus].hp > 0 ? this.units[a.focus] : this.target(u)
     if (!t) return null
     const lure = this.things.length ? this.things.find((w) => w.ownerId === t.id && w.prey.includes(u.id)) : undefined
-    return { x: (lure ?? t).x, z: (lure ?? t).z, radius: this.form(t).radius }
+    const p = lure ?? this.at(t)
+    return { x: p.x, z: p.z, radius: this.form(t).radius }
   }
 
   private computeAim(u: Unit, m: Move): { x: number; z: number; dash: number } {
@@ -193,7 +213,8 @@ export class Battle {
     const r = this.form(u).radius
     const far = t ? Math.hypot(t.x - u.x, t.z - u.z) : 0
     const gap = t ? Math.max(0, far - r - t.radius) : 0
-    let dash = m.dash ? clamp(gap - m.dash.stopGap, 0, m.dash.max) : 0
+    // 縛られている間は、その場で出す
+    let dash = m.dash && u.held === 0 ? clamp(gap - m.dash.stopGap, 0, m.dash.max) : 0
     // 通常技の踏み込みは、通れない物の手前で止まる。大技は突き破る
     if (dash > 0 && m.kind === 'normal') dash = this.clearWay(u, dash)
     if (!atTarget(m.shape)) return { x: u.x, z: u.z, dash }
@@ -219,8 +240,13 @@ export class Battle {
     const s = Math.sin(u.facing)
     for (const w of this.things) {
       if (!this.bars(w, u)) continue
-      for (let d = 0; d < best; d += 4) {
-        if (this.toThing(w, u.x + c * d, u.z + s * d) < this.form(u).radius) { best = d; break }
+      // 触れていても、離れていく向きなら止めない
+      let last = this.toThing(w, u.x, u.z)
+      for (let d = 4; d <= best + 4; d += 4) {
+        const k = Math.min(d, best)
+        const now = this.toThing(w, u.x + c * k, u.z + s * k)
+        if (now < this.form(u).radius && now < last) { best = Math.max(0, d - 4); break }
+        last = now
       }
     }
     return best
@@ -248,7 +274,11 @@ export class Battle {
     this.tick++
     for (const u of this.units) { u.px = u.x; u.pz = u.z; u.pfacing = u.facing }
     for (const u of this.units) if (u.hp > 0) this.readButtons(u, inputs[u.id] ?? NO_INPUT)
+    this.gone = this.units.map((u) => this.away(u))
+    this.early = true
     for (const u of this.units) this.advance(u, inputs[u.id] ?? NO_INPUT)
+    this.early = false
+    for (const put of this.drops.splice(0)) put()
     this.stepBlows()
     this.stepThings()
     this.resolveHits()
@@ -263,6 +293,17 @@ export class Battle {
 
   /** 決着の後。倒れる動きと、出しかけの技の終わりだけを進める。もう何も当たらない */
   private settle(): void {
+    if (!this.settled) {
+      this.settled = true
+      // まだ出ていない技は取りやめる。跳んでいる体だけは、着くまで動かす
+      for (const u of this.units) {
+        const a = u.action
+        u.buffer = null
+        if (a.type !== 'move') continue
+        a.chain = false
+        if (a.t <= this.move(a.moveId).windup && !this.passes(u)) u.action = { type: 'idle' }
+      }
+    }
     for (const u of this.units) {
       u.px = u.x
       u.pz = u.z
@@ -281,6 +322,7 @@ export class Battle {
     if (input.big) {
       const id = this.currentMoves(u).big
       if (!id) this.events.push({ type: 'denied', unit: u.id, reason: 'worstBand', button: 'big' })
+      else if (this.rooted(u, this.move(id))) this.events.push({ type: 'denied', unit: u.id, reason: 'held', button: 'big' })
       else if (u.energy < this.move(id).cost) this.events.push({ type: 'denied', unit: u.id, reason: 'energy', button: 'big' })
       else u.buffer = { button: 'move', moveId: id, age: 0 }
     }
@@ -290,6 +332,9 @@ export class Battle {
       else u.buffer = { button: 'dodge', age: 0 }
     }
   }
+
+  /** 縛られていて、体ごと動く技を出せないか */
+  rooted(u: Unit, m: Move): boolean { return u.held > 0 && m.path !== undefined }
 
   /** 1回目は一番近い敵へ。続けて押すか、もう一番近い敵を見ていれば、時計回りで次の敵へ */
   private switchLock(u: Unit): void {
@@ -402,7 +447,7 @@ export class Battle {
         a.t++
         if (a.aimed) this.travel(u, a, m)
         if (a.t === m.windup + 1) this.release(u, a, m)
-        if (a.chain && a.t >= m.windup + live) this.begin(u, m.next!, a.mult, a.focus)
+        if (a.chain && a.t >= m.windup + live && this.units[a.focus].hp > 0) this.begin(u, m.next!, a.mult, a.focus)
         else if (a.t >= m.windup + live + Math.ceil(m.recovery * (a.quick ? this.traitOf(u, m).quick!.recovery : 1))) u.action = { type: 'idle' }
         break
       }
@@ -497,14 +542,15 @@ export class Battle {
       return
     }
     const d = this.form(t).radius + r + 5
+    const p = this.at(t)
     for (const off of BEHIND) {
-      const a = t.facing + Math.PI + (off / 180) * Math.PI
-      const x = t.x + Math.cos(a) * d
-      const z = t.z + Math.sin(a) * d
+      const a = p.facing + Math.PI + (off / 180) * Math.PI
+      const x = p.x + Math.cos(a) * d
+      const z = p.z + Math.sin(a) * d
       if (Math.hypot(x, z) > lim) continue
       u.x = x
       u.z = z
-      u.facing = Math.atan2(t.z - z, t.x - x)
+      u.facing = Math.atan2(p.z - z, p.x - x)
       break
     }
   }
@@ -545,6 +591,7 @@ export class Battle {
   /** 当たり始める瞬間。弾や、体から離れる攻撃や、残す物は、ここで体から離れる */
   private release(u: Unit, a: Acting, m: Move): void {
     a.dashLeft = 0
+    if (this.over) return
     this.events.push({ type: 'active', unit: u.id, moveId: a.moveId })
     const { shape, pose } = this.strike(u)
     const blow = { ownerId: u.id, team: u.team, moveId: a.moveId, active: m.active, t: 0, hit: [], serial: a.serial }
@@ -554,14 +601,16 @@ export class Battle {
       const bar = shape.type === 'bar'
       const on = atTarget(shape)
       const ahead = on ? 0 : pose.radius + this.data.things[m.leave].radius
-      this.leave(u, m.leave, on ? pose.aimX : pose.x + Math.cos(pose.facing) * ahead, on ? pose.aimZ : pose.z + Math.sin(pose.facing) * ahead, pose.facing + (bar ? Math.PI / 2 : 0), a.mult)
+      this.leave(u, m.leave, on ? pose.aimX : pose.x + Math.cos(pose.facing) * ahead, on ? pose.aimZ : pose.z + Math.sin(pose.facing) * ahead, pose.facing + (bar ? Math.PI / 2 : 0), a.mult, a.serial)
     }
     const echo = this.traitOf(u, m).echo
     if (echo) this.blows.push({ ...blow, id: this.nextBlow++, mult: a.mult * echo.power, ...farther(shape, pose, echo.step), wait: echo.delay, echo: true })
   }
 
   /** 物を置く。同じ側の同じ物が多すぎれば、古い物から消える */
-  private leave(u: Unit, kind: string, x: number, z: number, angle: number, mult: number): void {
+  private leave(u: Unit, kind: string, x: number, z: number, angle: number, mult: number, serial = 0): void {
+    if (this.over) return
+    if (this.early) { this.drops.push(() => this.leave(u, kind, x, z, angle, mult, serial)); return }
     const p = this.data.things[kind]
     const id = this.nextThing++
     // 敵も味方も通さない物は、端との間に体が挟まる所には残らない
@@ -574,7 +623,7 @@ export class Battle {
     const prey = p.lure ? this.enemies(u).filter((o) => o.targetId === u.id && o.lureGuard === 0) : []
     for (const o of prey) o.lureGuard = this.data.rules.lureGuard
     const alone = !this.units.some((o) => o.team !== u.team && o.hp > 0)
-    this.things.push({ id, kind, ownerId: u.id, team: u.team, x, z, angle, t: 0, life: alone ? Math.min(p.life, this.data.rules.leftover) : p.life, hp: p.hp ?? 1, mult, wait: 0, prey: prey.map((o) => o.id) })
+    this.things.push({ id, kind, ownerId: u.id, team: u.team, serial, x, z, angle, t: 0, life: alone ? Math.min(p.life, this.data.rules.leftover) : p.life, hp: p.hp ?? 1, mult, wait: 0, prey: prey.map((o) => o.id) })
     this.events.push({ type: 'place', id, kind, x, z })
   }
 
@@ -645,8 +694,9 @@ export class Battle {
     const len = Math.hypot(input.mx, input.mz)
     const ahead = u.rush > 0 ? this.data.species[this.form(u).sub].trait.quick?.speed ?? 1 : 1
     if (!t || len < 0.01) return ahead
-    const dx = t.x - u.x
-    const dz = t.z - u.z
+    const p = this.at(t)
+    const dx = p.x - u.x
+    const dz = p.z - u.z
     const away = -(input.mx * dx + input.mz * dz) / (len * (Math.hypot(dx, dz) || 1))
     return lerp(ahead, this.data.rules.backpedal, clamp(away, 0, 1))
   }
@@ -681,7 +731,7 @@ export class Battle {
       return
     }
     const m = this.move(b.moveId)
-    if (m.kind === 'big' && u.energy < m.cost) return
+    if ((m.kind === 'big' && u.energy < m.cost) || this.rooted(u, m)) return
     const mult = this.energyMult(u.energy)
     u.energy = Math.max(0, u.energy - m.cost)
     this.begin(u, b.moveId, mult, -1)
@@ -694,10 +744,11 @@ export class Battle {
     if (Math.hypot(x, z) < 0.15) return { x: -Math.cos(u.facing), z: -Math.sin(u.facing) }
     const t = d.back ? this.target(u) : null
     // 相手が消えている間は、どちらが後ろか分からないので、どこへでも動ける
-    if (t && !this.away(t)) {
-      const l = Math.hypot(t.x - u.x, t.z - u.z) || 1
-      const fx = (t.x - u.x) / l
-      const fz = (t.z - u.z) / l
+    if (t && !this.gone[t.id]) {
+      const p = this.at(t)
+      const l = Math.hypot(p.x - u.x, p.z - u.z) || 1
+      const fx = (p.x - u.x) / l
+      const fz = (p.z - u.z) / l
       const f = Math.max(0, x * fx + z * fz)
       const len = Math.hypot(x, z)
       x -= fx * f
@@ -785,9 +836,10 @@ export class Battle {
   /** 大技が、もう止められない段階に入っているか */
   committed(u: Unit): boolean {
     const a = u.action
-    if (a.type !== 'move' || !a.aimed) return false
+    if (a.type !== 'move') return false
     const m = this.move(a.moveId)
-    return m.kind === 'big' && a.t <= m.windup + this.liveTicks(m)
+    // 続きの技は、出し始めから止まらない
+    return m.kind === 'big' && (a.aimed || a.focus >= 0) && a.t <= m.windup + this.liveTicks(m)
   }
 
   /** この1ティックに、実際に当たる所をすべて挙げる */
@@ -938,15 +990,16 @@ export class Battle {
         if (to.action.type !== 'stun' || to.action.ticks - to.action.t < m.stun) to.action = stun
         to.vx = to.vz = 0
       }
-      if (m.hold && to.holdGuard === 0) {
-        to.held = Math.max(to.held, m.hold)
+      if (m.hold && to.held === 0 && to.holdGuard === 0) {
+        to.held = m.hold
         this.events.push({ type: 'hold', unit: to.id })
       }
     }
     if (to.team !== from.team && from.hp > 0) {
       const a = from.action
       const own = a.type === 'move' && a.moveId === moveId && (via === 'body' || a.serial === serial) ? a : null
-      if (own && m.next && !steady && !ko) { own.chain = true; own.focus = to.id }
+      // 2体に掛かったら、近い方へ続ける
+      if (own && m.next && !steady && !ko && (own.focus < 0 || this.gap(from, to) < this.gap(from, this.units[own.focus]))) { own.chain = true; own.focus = to.id }
       if (trait.quick) {
         from.rush = trait.quick.ticks
         if (own) own.quick = true
@@ -978,7 +1031,13 @@ export class Battle {
         let d = Math.hypot(dx, dz)
         const over = Math.min(ra + rb - d, this.data.rules.pushMax)
         if (over <= 0) continue
-        if (d < 0.001) { dx = 1; dz = 0; d = 1 }
+        if (d < 0.001) {
+          // ぴったり重なったら、技を出している方の向きへ離す
+          const way = a.action.type !== 'move' && b.action.type === 'move' ? b.facing + Math.PI : a.facing
+          dx = Math.cos(way)
+          dz = Math.sin(way)
+          d = 1
+        }
         // 大きい方ほど動かない
         const wa = sa ? 0 : sb ? 1 : (rb * rb) / (ra * ra + rb * rb)
         a.x -= (dx / d) * over * wa
