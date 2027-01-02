@@ -1,12 +1,14 @@
 import * as THREE from 'three'
 import type { Battle } from '../sim/battle.ts'
-import type { Band, GameData, Move, SimEvent, Unit } from '../sim/types.ts'
+import type { Band, GameData, Pose, Shape, SimEvent, Unit } from '../sim/types.ts'
 import { BANDS } from '../sim/types.ts'
 import { gapRange, trueReach } from '../sim/data.ts'
 import { clamp, lerp } from '../sim/math.ts'
 import { around, color, footing, lineMat, overlay } from './materials.ts'
 import { Body, LAND } from './body.ts'
-import { Edge, type Pairs, Strip, arcPairs, shapePairs } from './strip.ts'
+import { type Pairs, Strip, arcPairs, shapePairs } from './strip.ts'
+import { DangerMarks } from './danger.ts'
+import { Things } from './things.ts'
 import { Particles } from './particles.ts'
 import type { Garden } from './garden.ts'
 import type { Look, Marks } from './look/look.ts'
@@ -17,9 +19,6 @@ const FAN = 0.62
 const FULL = 2.1
 /** 大技の届く印の広がり(片側) */
 const MARK = 0.3
-/** 危険色の濃さ [固まる前の範囲, 満ちた分, 固まった後の範囲, 満ちた分]。自分の大技は薄くし、濃い赤=相手の攻撃にする */
-const DANGER_OWN = [0.1, 0.18, 0.16, 0.26]
-const DANGER_FOE = [0.36, 0.54, 0.46, 0.64]
 /** 見切ったときに、足元の輪が広がる時間(秒) */
 const JUST_TIME = 0.36
 /** 右下のボタンに相手が隠れにくいように、戦いを少し左へ寄せる(画素) */
@@ -39,9 +38,6 @@ class UnitView {
   edges: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>[] = []
   /** 射程の線の暗い縁。灯籠の近くの明るい地面でも線が沈まないようにする */
   edgeBack: Strip
-  danger: Strip
-  dangerFill: Strip
-  dangerEdge: Edge
   swing: Strip
   bigMark: Strip
   just: Strip
@@ -63,13 +59,10 @@ class UnitView {
     this.ringThrough = new Strip(overlay(team, 0.15, true), 5)
     this.zone = new Strip(around(overlay(team, 0.1)), 2)
     this.edgeBack = new Strip(around(overlay(c.ink, 0.4)), 2.5)
-    this.danger = new Strip(overlay(c.danger, 0.3), 6)
-    this.dangerFill = new Strip(overlay(c.danger, 0.5), 7)
-    this.dangerEdge = new Edge(lineMat(c.danger), 8)
     this.swing = new Strip(overlay(c.text, 0.8), 8.2)
     this.bigMark = new Strip(overlay(team, 1), 4)
     this.just = new Strip(overlay(c.text, 1), 11)
-    scene.add(this.bigMark.mesh, this.just.mesh, body.group, this.ringBack.mesh, this.ringFull.mesh, this.ring.mesh, this.ringThrough.mesh, this.zone.mesh, this.edgeBack.mesh, this.danger.mesh, this.dangerFill.mesh, this.dangerEdge.line, this.swing.mesh)
+    scene.add(this.bigMark.mesh, this.just.mesh, body.group, this.ringBack.mesh, this.ringFull.mesh, this.ring.mesh, this.ringThrough.mesh, this.zone.mesh, this.edgeBack.mesh, this.swing.mesh)
     for (let i = 0; i < 3; i++) {
       const pts: THREE.Vector3[] = []
       for (let k = 0; k <= 40; k++) { const a = -FAN + (k / 40) * FAN * 2; pts.push(new THREE.Vector3(Math.cos(a), 0, Math.sin(a))) }
@@ -92,6 +85,8 @@ export class View {
   private shots = new Map<number, THREE.Group>()
   private look: Look
   private garden!: Garden
+  private danger!: DangerMarks
+  private things!: Things
   private marks: Marks
   private shotMats = { 0: new THREE.MeshBasicMaterial(), 1: new THREE.MeshBasicMaterial() }
   private coreMat = new THREE.MeshBasicMaterial()
@@ -170,6 +165,8 @@ export class View {
     this.garden = this.look.garden(R)
     this.scene.add(this.garden.group, this.particles.points)
     this.particles.clear()
+    this.danger = new DangerMarks(this.scene, this.marks)
+    this.things = new Things(this.scene, this.look, this.marks)
     this.sync(b)
     const c = this.focus(b, 1)
     this.camX = c.x
@@ -206,14 +203,16 @@ export class View {
       if (e.type === 'active') {
         const u = b.units[e.unit]
         const m = b.move(e.moveId)
-        if (m.shape.type === 'shot') continue
+        // 体を離れて遅れて当たる技は、当たる時(blow)に光らせる
+        if (m.shape.type === 'shot' || m.shape.type === 'none' || m.delay !== undefined) continue
         const v = this.units[e.unit]
-        const pairs = shapePairs(m.shape, b.strikePose(u))
+        const { shape, pose } = b.strike(u)
+        const pairs = shapePairs(shape, pose)
         v.swingPairs = pairs
         v.blade = m.kind !== 'big' && m.shape.type === 'arc'
         v.swingLife = v.swingFull = (m.active + (m.kind === 'big' ? 10 : 5)) / 60
         v.swing.mesh.material.color.copy(m.kind === 'big' ? this.marks.danger : u.team === this.team ? this.marks.ally : this.marks.enemy)
-        if (m.kind === 'big') this.bigRelease(u, m, pairs)
+        if (m.kind === 'big') this.bigRelease(shape, pose, pairs)
       } else if (e.type === 'hit') {
         const big = b.move(e.moveId).kind === 'big'
         this.units[e.to].body.hit(big)
@@ -237,30 +236,28 @@ export class View {
     }
   }
 
-  private bigRelease(u: Unit, m: Move, pairs: Pairs): void {
+  private bigRelease(s: Shape, p: Pose, pairs: Pairs): void {
+    if (!pairs.length) return
     this.shake = Math.max(this.shake, 3)
     for (let i = 0; i < 22; i++) {
-      const p = pairs[Math.floor(Math.random() * pairs.length)]
+      const q = pairs[Math.floor(Math.random() * pairs.length)]
       const k = Math.random()
-      this.particles.add(p[0] + (p[2] - p[0]) * k, 1, p[1] + (p[3] - p[1]) * k, 0, 50 + Math.random() * 70, 0, 0.3 + Math.random() * 0.25, 4, this.marks.dust, 240)
+      this.particles.add(q[0] + (q[2] - q[0]) * k, 1, q[1] + (q[3] - q[1]) * k, 0, 50 + Math.random() * 70, 0, 0.3 + Math.random() * 0.25, 4, this.marks.dust, 240)
     }
-    const s = m.shape
     let g: THREE.BufferGeometry | null = null
     const at = new THREE.Vector3()
     let rot = 0
     if (s.type === 'circle' && s.at === 'target') {
       g = new THREE.CylinderGeometry(s.radius * 0.55, s.radius * 0.55, 130, 16, 1, true)
-      const a = u.action
-      if (a.type === 'move') at.set(a.aimX, 65, a.aimZ)
+      at.set(p.aimX, 65, p.aimZ)
     } else if (s.type === 'line') {
-      const r = this.data.forms[u.formId].radius
-      const from = r + 4
-      const to = r + s.outer
+      const from = p.radius + 4
+      const to = p.radius + s.outer
       g = new THREE.BoxGeometry(to - from, 2, s.halfWidth * 1.3)
       const mid = (from + to) / 2
       // 地面すれすれに描き、危険色の範囲とずれて見えないようにする
-      at.set(u.x + Math.cos(u.facing) * mid, 1.5, u.z + Math.sin(u.facing) * mid)
-      rot = -u.facing
+      at.set(p.x + Math.cos(p.facing) * mid, 1.5, p.z + Math.sin(p.facing) * mid)
+      rot = -p.facing
     }
     if (!g) return
     const mesh = new THREE.Mesh(g, overlay(this.marks.text, 0.9))
@@ -331,6 +328,8 @@ export class View {
     for (const u of b.units) this.updateUnit(b, u, self, alpha, dt)
     this.reveal(b, alpha, px, py)
     this.updateShots(b, alpha)
+    this.danger.update(b, self)
+    this.things.update(b, this.team, dt)
     for (const c of this.columns) {
       c.life -= dt
       const q = clamp(c.life / c.full, 0, 1)
@@ -368,7 +367,7 @@ export class View {
     // 大きい体ほど印も太くする。体の比ほどは増やさない
     const size = Math.sqrt(form.radius / 14)
     v.energy = lerp(v.energy, u.energy / b.data.rules.energy.max, 1 - Math.exp(-dt * 18))
-    v.body.update(u, (id) => b.move(id), alpha, dt, ours ? this.marks.ally : this.marks.enemy, picked ? 2.2 + size * 0.6 : locked ? 1.6 + size * 0.5 : 1.25, locked, v.energy)
+    v.body.update(b, u, alpha, dt, ours ? this.marks.ally : this.marks.enemy, picked ? 2.2 + size * 0.6 : locked ? 1.6 + size * 0.5 : 1.25, locked, v.energy)
 
     // 足元の輪:手前を中心に、気力の分だけ左右へ伸びる。減っても手前に残るので体に隠れない
     const r0 = form.radius + 3
@@ -393,12 +392,13 @@ export class View {
     v.ringThrough.set(fill)
     // ゆらいでいても、満ちた所とうすい所の差は残す
     v.ring.mesh.material.opacity = wob ? 0.82 + 0.18 * Math.sin(this.time * 9) : 1
-    v.ring.mesh.visible = alive && half > 0.02
-    v.ringBack.mesh.visible = alive
-    v.ringFull.mesh.visible = alive
+    const here = alive && !b.away(u)
+    v.ring.mesh.visible = here && half > 0.02
+    v.ringBack.mesh.visible = here
+    v.ringFull.mesh.visible = here
 
     // 地面の線:自分とロック中の相手だけ。今の距離帯を強調する
-    const show = alive && b.target(u) !== null && (u === self || locked)
+    const show = here && b.target(u) !== null && (u === self || locked)
     v.bandGlow = Math.max(0, v.bandGlow - dt * 4)
     const t = b.units[u.targetId]
     const dir = t ? Math.atan2(lerp(t.pz, t.z, alpha) - z, lerp(t.px, t.x, alpha) - x) : u.facing
@@ -439,25 +439,6 @@ export class View {
     if (v.zone.mesh.visible) {
       v.zone.set(arcPairs(x, z, i === 0 ? form.radius + 6 : edgeOf(BANDS[i - 1]), edgeOf(u.band), dir - FAN, dir + FAN, 32))
       v.zone.mesh.material.opacity = threatened ? 0.03 : 0.085 + v.bandGlow * 0.16
-    }
-
-    // 危険色:大技の予備動作から、当たり終わるまで
-    const a = u.action
-    const m = a.type === 'move' ? b.move(a.moveId) : null
-    const warn = a.type === 'move' && m!.kind === 'big' && a.t <= m!.windup + m!.active
-    v.danger.mesh.visible = v.dangerFill.mesh.visible = v.dangerEdge.line.visible = warn
-    if (warn && a.type === 'move' && m) {
-      const pairs = shapePairs(m.shape, b.strikePose(u))
-      v.danger.set(pairs)
-      // 当たる少し前に満ちる。満ちた瞬間に回避を押せば、見切りが間に合う
-      const fill = a.t / Math.max(1, m.windup - b.data.rules.dodge.just.ticks)
-      v.dangerFill.set(pairs, 0, clamp(fill, 0.02, 1))
-      v.dangerEdge.set(pairs)
-      const [base0, fill0, base1, fill1] = ours ? DANGER_OWN : DANGER_FOE
-      v.danger.mesh.material.opacity = a.aimed ? base1 : base0
-      v.dangerFill.mesh.material.opacity = a.aimed ? fill1 : fill0
-      // 縁の色で、だれの技かを分ける。自分の範囲は自分の色、相手の範囲は赤で、よける時に白く光る
-      v.dangerEdge.line.material.color.copy(ours ? this.marks.ally : fill >= 1 && a.t <= m.windup ? this.marks.text : this.marks.danger)
     }
 
     v.justLife = Math.max(0, v.justLife - dt)

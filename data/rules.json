@@ -22,11 +22,11 @@
   "swarm": {
     "attackers": 2, "bigs": 1, "open": 120, "turn": 180,
     "packs": [
-      { "name": "小さな群れ", "team": ["test_small", "test_small"] },
-      { "name": "小型3体", "team": ["test_small", "test_small", "test_small"] },
-      { "name": "小型5体", "team": ["test_small", "test_small", "test_small", "test_small", "test_small"] },
-      { "name": "遠距離と小型2体", "team": ["test_far", "test_small", "test_small"] },
-      { "name": "巨大と小型3体", "team": ["test_huge", "test_small", "test_small", "test_small"] }
+      { "name": "小さな群れ", "team": ["hanekake", "itomaki"] },
+      { "name": "小型3体", "team": ["hanekake", "otoribi", "kachiage"] },
+      { "name": "小型5体", "team": ["hanekake", "itomaki", "hanekake", "otoribi", "hanekake"] },
+      { "name": "遠距離と小型2体", "team": ["mochizuki", "hanekake", "kachiage"] },
+      { "name": "巨大と小型3体", "team": ["iwakura", "hanekake", "itomaki", "hanekake"] }
     ]
   },
   "maxTicks": 5400

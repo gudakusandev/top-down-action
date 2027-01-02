@@ -108,7 +108,7 @@ export class Hud {
       const m = b.move(now.big)
       this.button('big', m.name, u.energy < m.cost ? 'low' : b.bigReaches(u) ? '' : 'short', u.energy / m.cost)
     }
-    const cost = b.data.rules.dodge.cost
+    const cost = b.dodgeOf(u).cost
     // 相手が1体のときは、狙いを替えても変わらないので薄くする。位置と意味は変えない
     const alone = b.enemies(u).length < 2
     this.put(this.buttons.lock, String(alone), () => this.buttons.lock.classList.toggle('alone', alone))

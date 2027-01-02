@@ -2,14 +2,32 @@ import * as THREE from 'three'
 import { type CastShadow, type Outline, type Skin, soften } from './materials.ts'
 
 /** 飾りをゆらすための、いまの体の様子 */
-export interface Sway { time: number; dt: number; /** 0: 止まっている / 1: いちばん速い */ speed: number; /** -1: 引ききった / 1: 出しきった */ swing: number; hop: number; stretch: number; /** 0〜1 */ energy: number; /** 倒れた。目を閉じる */ down: boolean }
+export interface Sway { time: number; dt: number; /** 0: 止まっている / 1: いちばん速い */ speed: number; /** -1: 引ききった / 1: 出しきった */ swing: number; hop: number; stretch: number; /** 0〜1 */ energy: number; /** 倒れた。目を閉じる */ down: boolean; /** 前へ転がった角度。転がっていなければ0 */ spin: number }
 
 /**
- * 体の形。床は y=0、手前の向きは +x、中型の半径は14。
- * parts は技で動く部品で、置く場所は Body.pose が毎回決める(形は部品の原点のまわりに作る)。
- *   ball: [左のこぶし, 右のこぶし] / small: [尾] / tower: [浮かぶ玉](大きさも変わる) / huge: [左の前足, 右の前足]
+ * 体の構え。Body が技と時刻から決め、体の形の側が、手や尾や玉の置き場所に直す。
+ *   sweep: 横へ払う / slam: 掲げて叩きつける / thrust: まっすぐ突く / throw: 投げる / cast: 離れた所へ出す(地面や空に働きかける)
+ *   roll: 丸まって転がる / run: 走り回る / upper: 下から突き上げる / guard: 踏ん張って耐える
  */
-export interface Figure { height: number; parts: THREE.Object3D[]; sway?(s: Sway): void }
+export type Stance = 'rest' | 'sweep' | 'slam' | 'thrust' | 'throw' | 'cast' | 'roll' | 'run' | 'upper' | 'guard'
+
+export interface Pose {
+  style: Stance
+  /** 0〜1。引いた分、出した分。roll、run、guard では out が1のまま続く */
+  back: number
+  out: number
+  time: number
+  /** 体の向き(Three の y まわり) */
+  yaw: number
+  /** 体が前へ傾いても、つぶれても、床に沈まない高さに直す。x: 体の前への距離 / y: 床からの高さ */
+  level(x: number, y: number): number
+}
+
+/**
+ * 体の形。床は y=0、手前の向きは +x。radius は、この寸法で作ったときの体の半径(データの半径に合わせて Body が拡大する)。
+ * pose: 技で動く部品を置く / sway: 羽や葉のように、動きに遅れて付いてくる飾りをゆらす。どちらも毎回、pose、sway の順に呼ぶ
+ */
+export interface Figure { radius: number; height: number; pose(q: Pose): void; sway?(s: Sway): void }
 
 type V3 = [number, number, number]
 export interface AddOptions { scale?: V3; rot?: V3; parent?: THREE.Object3D; /** 輪郭線を付けるか */ line?: boolean; /** 影を落とすか */ cast?: boolean }

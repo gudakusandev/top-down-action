@@ -10,42 +10,60 @@ interface Scene { self: string | string[]; foe: string | string[]; swarm?: boole
 /** 毎回同じ条件で撮る場面。直す前と後を比べるために、条件を変えない */
 export const SCENES: Record<string, Scene> = {
   // 画風の見本にする1場面。石灯籠のそばで向き合う。sample_big は、同じ場所で相手が大技を構えたところ
-  sample: { self: 'test_near', foe: 'test_far', gap: 0, at: [[-122, -60], [-42, -98]], energy: [80, 60], ticks: 40, act: () => [{}, {}] },
-  sample_big: { self: 'test_near', foe: 'test_far', gap: 0, at: [[-122, -60], [-42, -98]], energy: [80, 90], ticks: 52, act: (t) => [{}, { big: t === 20 }] },
+  sample: { self: 'togegaki', foe: 'hagureboshi', gap: 0, at: [[-122, -60], [-42, -98]], energy: [80, 60], ticks: 40, act: () => [{}, {}] },
+  sample_big: { self: 'togegaki', foe: 'hagureboshi', gap: 0, at: [[-122, -60], [-42, -98]], energy: [80, 90], ticks: 52, act: (t) => [{}, { big: t === 20 }] },
   // 石灯籠のすぐ横と、いちばん暗い所
-  lantern: { self: 'test_small', foe: 'test_near', gap: 0, at: [[-168, -92], [-132, -122]], energy: [70, 90], ticks: 37, act: (t) => [{}, { normal: t === 30 }] },
-  dark: { self: 'test_near', foe: 'test_small', gap: 0, at: [[96, 168], [146, 128]], energy: [60, 80], ticks: 40, act: () => [{}, {}] },
-  near: { self: 'test_near', foe: 'test_far', gap: 24, energy: [70, 45], ticks: 37, act: (t) => [{ normal: t === 30 }, {}] },
-  far: { self: 'test_near', foe: 'test_far', gap: 150, energy: [90, 60], ticks: 52, act: (t) => [{ mz: 0.5, mx: 0.4, normal: t === 26 }, { normal: t === 30, mz: 0.3 }] },
-  big_slam: { self: 'test_far', foe: 'test_near', gap: 30, energy: [55, 90], ticks: 46, act: (t) => [{}, { big: t === 20 }] },
-  big_pillar: { self: 'test_near', foe: 'test_far', gap: 80, energy: [60, 90], ticks: 52, act: (t) => [{}, { big: t === 20 }] },
-  big_ray: { self: 'test_near', foe: 'test_far', gap: 140, energy: [60, 90], ticks: 60, act: (t) => [{}, { big: t === 20 }] },
-  ray_fire: { self: 'test_near', foe: 'test_far', gap: 140, energy: [60, 90], ticks: 69, act: (t) => [{ mz: t > 30 ? 1 : 0 }, { big: t === 20 }] },
-  own_big: { self: 'test_near', foe: 'test_far', gap: 26, energy: [90, 60], ticks: 46, act: (t) => [{ big: t === 20 }, {}] },
-  both_big: { self: 'test_far', foe: 'test_near', gap: 70, energy: [90, 90], ticks: 54, act: (t) => [{ big: t === 20 }, { big: t === 21 }] },
-  swings: { self: 'test_near', foe: 'test_near', gap: 34, energy: [70, 70], ticks: 37, act: (t) => [{ normal: t === 30 }, { normal: t === 30 }] },
-  big_short: { self: 'test_near', foe: 'test_far', gap: 42, energy: [90, 60], ticks: 40, act: () => [{}, {}] },
-  just: { self: 'test_far', foe: 'test_near', gap: 30, energy: [60, 90], ticks: 59, act: (t) => [{ dodge: t === 50, mz: t >= 50 ? 1 : 0, mx: t >= 50 ? 0.4 : 0 }, { big: t === 20 }] },
-  low: { self: 'test_near', foe: 'test_far', gap: 70, energy: [40, 60], hp: [0.24, 0.62], ticks: 40, act: () => [{}, {}] },
-  vs_small: { self: 'test_near', foe: 'test_small', gap: 20, energy: [80, 70], ticks: 37, act: (t) => [{}, { normal: t === 30 }] },
-  small_dive: { self: 'test_near', foe: 'test_small', gap: 62, energy: [80, 90], ticks: 42, act: (t) => [{}, { big: t === 20 }] },
-  own_small: { self: 'test_small', foe: 'test_huge', gap: 16, energy: [80, 70], ticks: 37, act: (t) => [{ normal: t === 32 }, {}] },
-  vs_huge: { self: 'test_near', foe: 'test_huge', gap: 30, energy: [80, 70], ticks: 44, act: (t) => [{}, { normal: t === 30 }] },
-  huge_quake: { self: 'test_near', foe: 'test_huge', gap: 40, energy: [80, 90], ticks: 56, act: (t) => [{}, { big: t === 20 }] },
-  huge_press: { self: 'test_far', foe: 'test_huge', gap: 84, energy: [80, 90], ticks: 60, act: (t) => [{}, { big: t === 20 }] },
-  huge_throw: { self: 'test_far', foe: 'test_huge', gap: 140, energy: [80, 90], ticks: 54, act: (t) => [{}, { normal: t === 14 }] },
-  own_huge: { self: 'test_huge', foe: 'test_near', gap: 34, energy: [90, 70], ticks: 52, act: (t) => [{ big: t === 20 }, {}] },
-  behind_huge: { self: 'test_small', foe: 'test_huge', gap: 20, at: [[4, -51], [0, 0]], energy: [80, 70], ticks: 40, act: () => [{}, {}] },
-  enter: { self: ['test_near', 'test_far'], foe: ['test_far', 'test_huge', 'test_small'], gap: 70, energy: [60, 60], hp: [0.5, 0.0001], ticks: 103, act: (t) => [{ normal: t === 10 }, {}] },
-  swarm_behind: { self: 'test_far', foe: ['test_huge', 'test_small', 'test_small'], swarm: true, gap: 0, at: [[-70, 50], [20, 30], [6, -22], [40, -18]], energy: [70, 60, 90, 60], ticks: 50, act: (t) => [{}, {}, { big: t === 20 }, {}] },
-  swarm: { self: ['test_far', 'test_small'], foe: ['test_huge', 'test_small', 'test_small', 'test_small'], swarm: true, gap: 0, at: [[-30, 20], [95, -40], [20, 48], [-74, 62], [14, -24]], energy: [70, 90, 60, 60, 60], ticks: 54, act: (t) => [{}, { big: t === 20 }, {}, { normal: t === 44 }, {}] },
-  swarm_big: { self: ['test_near', 'test_near'], foe: ['test_huge', 'test_small', 'test_small', 'test_small'], swarm: true, gap: 0, at: [[-20, 0], [70, 6], [26, 46], [20, -36], [-66, 30]], energy: [70, 90, 60, 60, 60], ticks: 60, act: (t) => [{}, { big: t === 20 }, {}, {}, {}] },
-  swarm_off: { self: 'test_near', foe: ['test_small', 'test_huge', 'test_small'], swarm: true, gap: 0, at: [[0, 70], [10, 196], [-20, -76], [-50, 130]], energy: [70, 60, 90, 60], ticks: 56, act: (t) => [{}, {}, { big: t === 20 }, {}] },
-  apart: { self: 'test_far', foe: 'test_far', gap: 222, energy: [35, 60], ticks: 40, act: () => [{}, {}] },
+  lantern: { self: 'otoribi', foe: 'togegaki', gap: 0, at: [[-168, -92], [-132, -122]], energy: [70, 90], ticks: 37, act: (t) => [{}, { normal: t === 30 }] },
+  dark: { self: 'togegaki', foe: 'otoribi', gap: 0, at: [[96, 168], [146, 128]], energy: [60, 80], ticks: 40, act: () => [{}, {}] },
+  near: { self: 'togegaki', foe: 'hagureboshi', gap: 24, energy: [70, 45], ticks: 37, act: (t) => [{ normal: t === 30 }, {}] },
+  far: { self: 'togegaki', foe: 'hagureboshi', gap: 150, energy: [90, 60], ticks: 52, act: (t) => [{ mz: 0.5, mx: 0.4, normal: t === 26 }, { normal: t === 30, mz: 0.3 }] },
+  big_slam: { self: 'hagureboshi', foe: 'iwakura', gap: 24, energy: [55, 90], ticks: 46, act: (t) => [{}, { big: t === 20 }] },
+  big_pillar: { self: 'togegaki', foe: 'hagureboshi', gap: 60, energy: [60, 90], ticks: 52, act: (t) => [{}, { big: t === 20 }] },
+  big_ray: { self: 'togegaki', foe: 'mochizuki', gap: 140, energy: [60, 90], ticks: 60, act: (t) => [{}, { big: t === 20 }] },
+  ray_fire: { self: 'togegaki', foe: 'mochizuki', gap: 140, energy: [60, 90], ticks: 69, act: (t) => [{ mz: t > 30 ? 1 : 0 }, { big: t === 20 }] },
+  own_big: { self: 'togegaki', foe: 'hagureboshi', gap: 74, energy: [90, 60], ticks: 46, act: (t) => [{ big: t === 20 }, {}] },
+  both_big: { self: 'mochizuki', foe: 'shigeri', gap: 84, energy: [90, 90], ticks: 54, act: (t) => [{ big: t === 20 }, { big: t === 21 }] },
+  swings: { self: 'togegaki', foe: 'togegaki', gap: 34, energy: [70, 70], ticks: 37, act: (t) => [{ normal: t === 30 }, { normal: t === 30 }] },
+  big_short: { self: 'togegaki', foe: 'hagureboshi', gap: 42, energy: [90, 60], ticks: 40, act: () => [{}, {}] },
+  just: { self: 'hagureboshi', foe: 'iwakura', gap: 24, energy: [60, 90], ticks: 69, act: (t) => [{ dodge: t === 60, mz: t >= 60 ? 1 : 0, mx: t >= 60 ? 0.4 : 0 }, { big: t === 20 }] },
+  low: { self: 'togegaki', foe: 'hagureboshi', gap: 70, energy: [40, 60], hp: [0.24, 0.62], ticks: 40, act: () => [{}, {}] },
+  vs_small: { self: 'togegaki', foe: 'otoribi', gap: 20, energy: [80, 70], ticks: 37, act: (t) => [{}, { normal: t === 30 }] },
+  small_dive: { self: 'togegaki', foe: 'otoribi', gap: 62, energy: [80, 90], ticks: 42, act: (t) => [{}, { big: t === 20 }] },
+  own_small: { self: 'otoribi', foe: 'kokemusu', gap: 16, energy: [80, 70], ticks: 37, act: (t) => [{ normal: t === 32 }, {}] },
+  vs_huge: { self: 'togegaki', foe: 'kokemusu', gap: 30, energy: [80, 70], ticks: 44, act: (t) => [{}, { normal: t === 30 }] },
+  huge_quake: { self: 'togegaki', foe: 'iwakura', gap: 24, energy: [80, 90], ticks: 56, act: (t) => [{}, { big: t === 20 }] },
+  huge_press: { self: 'hagureboshi', foe: 'kokemusu', gap: 84, energy: [80, 90], ticks: 60, act: (t) => [{}, { big: t === 20 }] },
+  huge_throw: { self: 'hagureboshi', foe: 'kokemusu', gap: 140, energy: [80, 90], ticks: 54, act: (t) => [{}, { normal: t === 14 }] },
+  own_huge: { self: 'iwakura', foe: 'togegaki', gap: 24, energy: [90, 70], ticks: 52, act: (t) => [{ big: t === 20 }, {}] },
+  behind_huge: { self: 'otoribi', foe: 'kokemusu', gap: 20, at: [[4, -51], [0, 0]], energy: [80, 70], ticks: 40, act: () => [{}, {}] },
+  enter: { self: ['togegaki', 'hagureboshi'], foe: ['hagureboshi', 'kokemusu', 'otoribi'], gap: 70, energy: [60, 60], hp: [0.5, 0.0001], ticks: 103, act: (t) => [{ normal: t === 10 }, {}] },
+  swarm_behind: { self: 'hagureboshi', foe: ['kokemusu', 'otoribi', 'otoribi'], swarm: true, gap: 0, at: [[-70, 50], [20, 30], [6, -22], [40, -18]], energy: [70, 60, 90, 60], ticks: 50, act: (t) => [{}, {}, { big: t === 20 }, {}] },
+  swarm: { self: ['hagureboshi', 'otoribi'], foe: ['kokemusu', 'otoribi', 'otoribi', 'otoribi'], swarm: true, gap: 0, at: [[-30, 20], [95, -40], [20, 48], [-74, 62], [14, -24]], energy: [70, 90, 60, 60, 60], ticks: 54, act: (t) => [{}, { big: t === 20 }, {}, { normal: t === 44 }, {}] },
+  swarm_big: { self: ['togegaki', 'togegaki'], foe: ['kokemusu', 'otoribi', 'otoribi', 'otoribi'], swarm: true, gap: 0, at: [[-20, 0], [70, 6], [26, 46], [20, -36], [-66, 30]], energy: [70, 90, 60, 60, 60], ticks: 60, act: (t) => [{}, { big: t === 20 }, {}, {}, {}] },
+  swarm_off: { self: 'togegaki', foe: ['otoribi', 'kokemusu', 'otoribi'], swarm: true, gap: 0, at: [[0, 70], [10, 196], [-20, -76], [-50, 130]], energy: [70, 60, 90, 60], ticks: 56, act: (t) => [{}, {}, { big: t === 20 }, {}] },
+  apart: { self: 'hagureboshi', foe: 'hagureboshi', gap: 222, energy: [35, 60], ticks: 40, act: () => [{}, {}] },
+}
+
+/**
+ * 型ごとの固有の大技。相手が、得意な距離で出す。
+ * warn_型: 当たる少し前 / fire_型: 当たっている間 / after_型: 終わってしばらく後 / act_型: 得意な距離の通常技
+ */
+function formScene(game: Game, name: string): Scene | null {
+  const [, when, id] = name.match(/^(warn|fire|after|act)_(\w+)$/) ?? []
+  const f = game.data.forms[id]
+  if (!f) return null
+  const pair = f.moves[f.best]
+  const m = game.data.moves[when === 'act' ? pair.normal : pair.big!]
+  const inner = f.best === 'near' ? 0 : f.best === 'mid' ? f.bands.near : f.bands.mid
+  const gap = f.best === 'near' ? 14 : inner + (f.bands[f.best] - inner) * 0.6
+  const on = 20 + m.windup
+  const ticks = when === 'warn' ? on - 5 : when === 'after' ? on + m.active + (m.delay ?? 0) + 36 : on + (m.delay ?? 0) + Math.ceil(m.active / 2)
+  return { self: 'togegaki', foe: id, gap, energy: [80, 100], ticks, act: (t) => [{}, t === 20 ? { [when === 'act' ? 'normal' : 'big']: true } : {}] }
 }
 
 export function runScene(game: Game, name: string): void {
-  const s = SCENES[name]
+  const s = SCENES[name] ?? formScene(game, name)
+  if (!s) return
   Math.random = makeRng(7)
   const [self, foe] = [[s.self].flat(), [s.foe].flat()]
   const b = s.swarm ? swarmBattle(game.data, self, foe) : teamBattle(game.data, self, foe, s.gap)

@@ -10,7 +10,7 @@ export type Mode = 'duel' | 'team' | 'swarm'
 export interface Choice { mode: Mode; self: string; foe: string; level: string; sound: boolean; limit: number; team: string[]; foes: string[]; pack: number }
 export type Command = 'start' | 'tune' | 'resume' | 'restart' | 'menu' | 'swap' | 'sound'
 
-const KEY = 'yomori.choice.2'
+const KEY = 'yomori.choice.3'
 const MODES = Object.keys(text.modes) as Mode[]
 const roll = (data: GameData, limit: number): string[] => randomTeam(data, limit, Math.random)
 const same = (a: string[], b: string[]): boolean => [...a].sort().join() === [...b].sort().join()
@@ -19,7 +19,7 @@ const TIGHT = 5
 
 export function loadChoice(data: GameData): Choice {
   const { limits } = data.rules.team
-  const c: Choice = { mode: 'duel', self: 'test_near', foe: 'test_far', level: 'easy', sound: true, limit: limits[0], team: ['test_near', 'test_far'], foes: [], pack: 1 }
+  const c: Choice = { mode: 'duel', self: 'togegaki', foe: 'hagureboshi', level: 'easy', sound: true, limit: limits[0], team: ['shigeri', 'hagureboshi'], foes: [], pack: 1 }
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Choice>
     const ok = (team: unknown, limit: number): team is string[] =>

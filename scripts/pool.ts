@@ -6,7 +6,7 @@ import { loadData } from '../src/sim/data.ts'
 import { type Jam, type Result, type Team, run, runSwarm } from '../src/sim/run.ts'
 import { teamBattle } from '../src/sim/teams.ts'
 
-/** --set=forms.test_huge.stats.hp=200,moves.swat.power=10 のように、ファイルを書き換えずに値を試す */
+/** --set=forms.iwakura.stats.hp=200,moves.swat.power=10 のように、ファイルを書き換えずに値を試す */
 const PATCH = process.argv.find((v) => v.startsWith('--set='))?.slice(6) ?? ''
 
 /** データを読み、--set の値を上書きする */

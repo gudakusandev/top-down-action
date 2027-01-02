@@ -9,7 +9,7 @@ interface Toggle { path: string; label: string }
 type Value = number | boolean
 type Node = Record<string, unknown>
 
-const KEY = 'yomori.tuning.1'
+const KEY = 'yomori.tuning.2'
 
 function at(data: GameData, path: string): { node: Node; key: string } {
   const p = path.split('.')
@@ -20,16 +20,13 @@ function at(data: GameData, path: string): { node: Node; key: string } {
 const read = (d: GameData, path: string): Value => { const { node, key } = at(d, path); return node[key] as Value }
 
 const COMMON: (Row | Toggle)[] = [
-  { path: 'rules.dodge.just.on', label: '見切り(引きつけた回避で気力が戻る)' },
-  { path: 'rules.dodge.just.ticks', label: '見切りになる長さ(1/60秒)', step: 1, min: 1, max: 10 },
-  { path: 'rules.dodge.just.energy', label: '見切りで戻る気力', step: 2, min: 0, max: 60 },
+  { path: 'rules.just.on', label: '見切り(引きつけた回避で気力が戻る)' },
+  { path: 'rules.just.ticks', label: '見切りになる長さ(1/60秒)', step: 1, min: 1, max: 10 },
+  { path: 'rules.just.refund', label: '見切りで戻る気力(回避に使った分の倍)', step: 0.05, min: 0, max: 1.5 },
   { path: 'rules.backpedal', label: '後ろ歩きの速さ(倍)', step: 0.05, min: 0.2, max: 1 },
   { path: 'rules.accel', label: '動き出しの鋭さ', step: 100, min: 200, max: 3000 },
   { path: 'rules.bandMargin', label: '距離の境目の余裕', step: 1, min: 0, max: 20 },
   { path: 'rules.bufferTicks', label: '先行入力(1/60秒)', step: 1, min: 0, max: 20 },
-  { path: 'rules.dodge.distance', label: '回避の距離', step: 4, min: 20, max: 140 },
-  { path: 'rules.dodge.cost', label: '回避の気力', step: 1, min: 0, max: 60 },
-  { path: 'rules.dodge.invuln', label: '回避で当たらない長さ', step: 1, min: 0, max: 30 },
   { path: 'rules.relief.wait', label: '倒れてから次が出るまで(1/60秒)', step: 10, min: 0, max: 240 },
   { path: 'rules.swarm.attackers', label: '群れで同時に攻めてくる数', step: 1, min: 1, max: 6 },
   { path: 'rules.swarm.bigs', label: '群れで同時に大技を構える数', step: 1, min: 1, max: 6 },
@@ -37,6 +34,16 @@ const COMMON: (Row | Toggle)[] = [
   { path: 'rules.energy.minMult', label: '気力0の威力(倍)', step: 0.05, min: 0.2, max: 1.5 },
   { path: 'rules.energy.maxMult', label: '気力満タンの威力(倍)', step: 0.05, min: 0.5, max: 2.5 },
 ]
+
+/** 回避は種で決まる。同じ種の型すべてに効く */
+function dodgeRows(d: GameData, species: string): Row[] {
+  const p = `species.${species}.dodge`
+  const s = d.species[species].dodge
+  const rows: Row[] = [{ path: `${p}.cost`, label: '気力', step: 1, min: 0, max: 60 }, { path: `${p}.recovery`, label: '終わった後の隙', step: 1, min: 0, max: 60 }]
+  if (s.distance) rows.push({ path: `${p}.distance`, label: '距離', step: 4, min: 8, max: 160 })
+  if (s.invuln) rows.push({ path: `${p}.invuln`, label: '当たらない長さ', step: 1, min: 0, max: 30 })
+  return rows
+}
 
 function formRows(id: string, f: Form): Row[] {
   const p = `forms.${id}`
@@ -53,7 +60,7 @@ function formRows(id: string, f: Form): Row[] {
 function moveRows(id: string, m: Move): Row[] {
   const p = `moves.${id}`
   const s = m.shape
-  const reach = s.type === 'shot' || (s.type === 'circle' && s.at === 'target') ? 'range' : s.type === 'circle' ? 'radius' : 'outer'
+  const reach = 'range' in s ? 'range' : s.type === 'circle' ? 'radius' : 'outer'
   const rows: Row[] = [
     { path: `${p}.power`, label: '威力', step: 1, min: 0, max: 120 },
     { path: `${p}.cost`, label: '気力', step: 1, min: 0, max: 100 },
@@ -110,7 +117,8 @@ export class Tuning {
   private rows(): { title: string; rows: (Row | Toggle)[] }[] {
     if (this.tab === 'common') return [{ title: '', rows: COMMON }]
     const f = this.data.forms[this.tab]
-    const out: { title: string; rows: (Row | Toggle)[] }[] = [{ title: '体', rows: formRows(this.tab, f) }]
+    const kind = this.data.species[f.main]
+    const out: { title: string; rows: (Row | Toggle)[] }[] = [{ title: '体', rows: formRows(this.tab, f) }, { title: `回避(種が${kind.name}の型すべて)`, rows: dodgeRows(this.data, f.main) }]
     for (const b of BANDS) {
       for (const id of [f.moves[b].normal, f.moves[b].big]) {
         if (!id) continue

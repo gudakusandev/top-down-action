@@ -80,9 +80,9 @@ async function modes() {
   await page.tap('[data-value=team]')
   while ((await team()).length) await page.tap('[data-drop="0"]')
   check('編成が空なら始められない', await page.locator('[data-cmd=start]').isDisabled())
-  for (const id of ['test_small', 'test_huge']) await page.tap(`[data-add=${id}]`)
+  for (const id of ['itomaki', 'mochizuki']) await page.tap(`[data-add=${id}]`)
   check('足した順に並ぶ', (await team()).join() === '小型,巨大型', await team())
-  check('上限いっぱいなら足せない', await page.locator('[data-add=test_small]').isDisabled())
+  check('上限いっぱいなら足せない', await page.locator('[data-add=hanekake]').isDisabled())
   await page.tap('[data-cmd=start]')
   const r = await page.evaluate(async () => {
     const b = game.battle
@@ -96,7 +96,7 @@ async function modes() {
     await until(() => next.action.type !== 'enter')
     return { from: first.formId, to: next.formId }
   })
-  check('倒れたら、次に決めたヨモリが出る', r.from === 'test_small' && r.to === 'test_huge', r)
+  check('倒れたら、次に決めたヨモリが出る', r.from === 'itomaki' && r.to === 'mochizuki', r)
   const n = await page.evaluate(() => { const q = document.querySelector('.btn-normal').getBoundingClientRect(); return { x: q.x + q.width / 2, y: q.y + q.height / 2 } })
   const act = page.evaluate(() => new Promise((ok) => { const u = game.battle.lead(0); const end = game.battle.tick + 90; const go = () => (u.action.type === 'move' || game.battle.tick > end ? ok(u.action.type) : requestAnimationFrame(go)); go() }))
   await page.touchscreen.tap(n.x, n.y)

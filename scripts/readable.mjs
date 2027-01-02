@@ -26,8 +26,10 @@ const measure = async (name) => {
       return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s]
     }
     const mid = (a, q) => a.sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * q))]
-    const marks = (u) => [u.ringBack.mesh, u.ringFull.mesh, u.ring.mesh, u.ringThrough.mesh, u.zone.mesh, u.edgeBack.mesh, u.danger.mesh, u.dangerFill.mesh, u.dangerEdge.line, u.swing.mesh, u.bigMark.mesh, u.just.mesh, ...u.edges]
-    const parts = v.units.flatMap((u) => [u.body.group, ...marks(u)])
+    const marks = (u) => [u.ringBack.mesh, u.ringFull.mesh, u.ring.mesh, u.ringThrough.mesh, u.zone.mesh, u.edgeBack.mesh, u.swing.mesh, u.bigMark.mesh, u.just.mesh, ...u.edges]
+    // 範囲の表示は、体ではなく戦場の側が持つ
+    const danger = v.danger.marks.flatMap((m) => m.all)
+    const parts = [...v.units.flatMap((u) => [u.body.group, ...marks(u)]), ...danger]
     const was = new Map(parts.map((o) => [o, o.visible]))
     const only = (...list) => { for (const o of parts) o.visible = list.includes(o) && was.get(o) }
     // 影は地面の側に数えるので隠す。輪郭線は、体の面だけを測れるように分ける
@@ -75,8 +77,8 @@ const measure = async (name) => {
       add(`${who} 線(今)`, [u.edges[now]])
       add(`${who} 線(他)`, u.edges.filter((_, k) => k !== now))
       add(`${who} 大技の印`, [u.bigMark.mesh])
-      add(`${who} 危険`, [u.danger.mesh, u.dangerFill.mesh, u.dangerEdge.line])
     })
+    add('大技 危険', danger)
     const all = []
     for (let i = 0; i < bare.length; i += 4) all.push(lab(bare, i)[0] * 100)
     for (const o of shade) o.visible = o.userData.was
