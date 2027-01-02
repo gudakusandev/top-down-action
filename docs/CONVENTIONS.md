@@ -66,6 +66,7 @@
 | `npm run hunt -- 200` | 相手を見ない連打で、どれだけ勝てるかを探す。1組あたりの秒数を渡す。`--ai=strong` で相手の強さ、`--pairs=sn,nn` で組を絞る(s 小型、n 近距離、f 遠距離、h 巨大) |
 | `npm run build` | 1つのHTML(`dist/index.html`)にまとめる |
 | `npm run shots` | 場面ごとのスクリーンショット(先に build)。`-- 出力先 --look=moon 場面名` で絞る |
+| `npm run compare` | 同じ場面を全部の画風で撮り、縦に並べる(先に build)。`-- 出力先 場面名` で絞る |
 | `npm run readable` | 体、輪、線、危険色が地面から見分けられるかを数値で出す(先に build) |
 | `npm run touch` | 指の操作を流して確認(先に build) |
 
