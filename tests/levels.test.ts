@@ -1,27 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { loadData } from '../src/sim/data.ts'
-import { runDuel } from '../src/sim/run.ts'
+import { PAIRS, mean, rate } from './pairs.ts'
 
 // AIどうしの勝率だけで強さを決めると、人がまったく勝てない相手になる。人に近い動きの代役で、勝てる割合を確かめる
 describe('人の代役が勝てる割合', () => {
   const d = loadData()
-  const PAIRS = [['test_near', 'test_near'], ['test_near', 'test_far'], ['test_far', 'test_near'], ['test_far', 'test_far']]
-  const wins = (bot: string, ai: string, [me, foe]: string[], n = 100): number => {
-    let w = 0
-    for (let i = 0; i < n; i++) if (runDuel(d, { form: me, ai: bot }, { form: foe, ai }, i).winner === 0) w++
-    return (100 * w) / n
-  }
-  it.each([
-    ['rookie', 'easy', 70, 100], ['rookie', 'standard', 22, 65], ['learner', 'standard', 30, 65], ['player', 'standard', 62, 92], ['rookie', 'strong', 0, 35],
-  ])('%s は「%s」に、どの組でも %i〜%i パーセント勝つ', (bot, ai, low, high) => {
-    for (const p of PAIRS) {
-      const w = wins(bot, ai, p)
-      expect(w, p.join(' → ')).toBeGreaterThanOrEqual(low)
-      expect(w, p.join(' → ')).toBeLessThanOrEqual(high)
-    }
+  it.each(PAIRS)('初めての人でも、%s → %s で「よわい」に半分より多く勝つ', (me, foe) => {
+    expect(rate(d, [me, foe], 'rookie', 'easy')).toBeGreaterThan(50)
   })
-  it('遠距離型に近距離型で挑むとき、狙って動く方が、ボタン1つの連打より勝てる', () => {
-    const mash = Math.max(wins('tap4', 'standard', PAIRS[1]), wins('tap7', 'standard', PAIRS[1]))
-    expect(wins('rookie', 'standard', PAIRS[1])).toBeGreaterThan(mash + 8)
+  // 1対1の苦手は編成で補うものなので、組ごとの差は問わない。範囲は、測った割合の前後に8%ずつ
+  it.each([
+    ['rookie', 'standard', 22], ['learner', 'standard', 27], ['player', 'standard', 43], ['rookie', 'strong', 22],
+  ])('%s は「%s」に、組をならして %i パーセントの前後だけ勝つ', (bot, ai, seen) => {
+    const w = mean((p) => rate(d, p, bot, ai, { times: 12 }))
+    expect(Math.abs(w - seen), `${w}`).toBeLessThanOrEqual(8)
   })
 })

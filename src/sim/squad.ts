@@ -39,7 +39,7 @@ export function assault(b: Battle, team: number): { units: Set<number>; bigs: nu
   }
   for (const s of b.shots) if (s.team === team) units.add(s.ownerId)
   for (const w of b.blows) {
-    if (w.team !== team || w.echo) continue
+    if (w.team !== team) continue
     units.add(w.ownerId)
     if (b.move(w.moveId).kind === 'big') bigs.add(w.serial)
   }
@@ -103,6 +103,8 @@ export class Swarm {
     }
     // 後ろへ代わっても、撃った弾や置いた攻撃が残っている間は、攻めている数に入れる
     const busy = assault(b, this.team).units
+    // 花はまだ狙っていなくても、いずれ撃つ。撃ち終わるまで、その席を空けておく
+    for (const w of b.things) { const gun = b.spec(w).shoots; if (gun && w.team === this.team && w.t < gun.first + (gun.times - 1) * gun.every) busy.add(w.ownerId) }
     for (const u of all) if (this.posts.get(u.id)!.front) busy.add(u.id)
     let room = attackers - busy.size
     const rest = all

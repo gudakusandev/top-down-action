@@ -166,7 +166,8 @@ export interface Rules {
   accel: number
   /** ロック中の相手から真っすぐ離れるときの速さ(割合)。横移動は1 */
   backpedal: number
-  energy: { max: number; start: number; minMult: number; maxMult: number }
+  /** faint: 気力が足りない通常技の、威力の下限(割合) */
+  energy: { max: number; start: number; minMult: number; maxMult: number; faint: number }
   /** size: 吹き飛ぶ距離に、撃つ側と受ける側の大きさの比の平方根を掛ける。その下限と上限 / normalKnock: 通常技で押せる距離の上限 */
   stagger: { guardTicks: number; knockDecay: number; size: { min: number; max: number }; normalKnock: number }
   /** 回避そのものは data/species.json。見切りの決まりは、どの回避でも同じ */
@@ -268,6 +269,8 @@ export type Action =
       aimZ: number
       dashLeft: number
       dashPerTick: number
+      /** 踏み込む向き。戦場の端では、体の向きとは違う */
+      dashWay: number
       hit: number[]
       serial: number
       /** 範囲を固めた時の場所。体の動く技は、ここを起点にする */
@@ -380,6 +383,8 @@ export interface Thing {
   wait: number
   /** おとりに引きつけられた相手 */
   prey: number[]
+  /** 相手の側が空の時に場にあった。残る時間が短くなっている */
+  fading: boolean
 }
 
 /** 技を出す位置と向き。aimX/aimZ は狙う位置(at: target の形で使う) */
@@ -395,6 +400,9 @@ export interface Shot {
   z: number
   px: number
   pz: number
+  /** 撃った体の芯 */
+  ox: number
+  oz: number
   dx: number
   dz: number
   left: number

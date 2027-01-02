@@ -34,7 +34,8 @@ function styleOf(m: Move): Stance {
   if (path === 'roll') return 'roll'
   if (path === 'loop') return 'run'
   if (path === 'leap') return 'slam'
-  if (s.type === 'arc') return kind === 'big' ? 'slam' : 'sweep'
+  // 全周に届く弧だけは、叩きつける形にする。ほかの弧は、大技でも横へ払う
+  if (s.type === 'arc') return kind === 'big' && s.halfAngle >= 180 ? 'slam' : 'sweep'
   if (s.type === 'circle') return s.at === 'self' ? 'slam' : 'cast'
   if (s.type === 'shot' || m.next) return 'throw'
   if (kind === 'normal') return 'thrust'
@@ -91,6 +92,8 @@ export class Body {
 
   hit(strong: boolean): void { this.flash = strong ? 0.14 : 0.08 }
   get top(): number { return this.figure.height * this.fit }
+  /** 体の浮き。地面からの高さ */
+  get lift(): number { return Math.max(0, this.inner.position.y) }
 
   private motion(b: Battle, u: Unit, alpha: number): Motion {
     const a = u.action
@@ -108,7 +111,10 @@ export class Body {
       const lock = d.windup - d.aimLock
       const big = d.kind === 'big'
       const slam = styleOf(d) === 'slam'
-      m.style = styleOf(d)
+      // つるを掛けた相手へ飛び込む時は、足から蹴る
+      const kick = a.focus >= 0 && d.dash !== undefined
+      m.style = kick ? 'thrust' : styleOf(d)
+      const upper = m.style === 'upper'
       if (t < d.windup) {
         const p = clamp(t / d.windup, 0, 1)
         if (big) {
@@ -127,16 +133,17 @@ export class Body {
         }
         if (d.dash && a.aimed) {
           const q = clamp((t - lock) / d.aimLock, 0, 1)
-          m.hop = Math.sin(q * Math.PI) * (big ? 30 : 7)
-          m.stretch = big ? 0.18 : 0.12
+          // 突き上げる技は、低くもぐり込んでから、当てて跳び上がる
+          m.hop = Math.sin(q * Math.PI) * (upper ? 3 : big ? 30 : 7)
+          m.stretch = upper ? -0.22 : big ? 0.18 : 0.12
           m.lean = 3
-          m.tilt = big ? 0.5 * (q - 0.4) : 0.12
+          m.tilt = kick ? -0.6 * Math.min(1, q * 2) : upper ? 0.3 : big ? 0.5 * (q - 0.4) : 0.12
         }
       } else if (t < end) {
         m.swing = 1
         m.lean = big ? 6 : 7
         m.stretch = slam ? -0.36 : big ? -0.18 : 0.16
-        m.tilt = big ? 0.16 : 0.1
+        m.tilt = kick ? -0.5 : big ? 0.16 : 0.1
       } else {
         const r = clamp((t - end) / (d.recovery * (a.quick ? b.traitOf(u, d).quick?.recovery ?? 1 : 1)), 0, 1)
         m.swing = (1 - r) ** 2
@@ -151,6 +158,10 @@ export class Body {
           m.stretch = -0.12 * tired
           m.tilt = 0.15 * tired
         } else m.stretch = 0.16 * Math.cos(r * 7) * (1 - r)
+      }
+      if (upper && t >= d.windup && t < end + 14) {
+        const q = (t - d.windup) / (d.active + 14)
+        Object.assign(m, { hop: Math.sin(q * Math.PI) * 24, stretch: 0.3 * (1 - q), tilt: -0.3 * (1 - q) })
       }
       // 体ごと動く技。場所は計算部分が動かすので、ここでは姿勢だけを変える
       if (d.path === 'roll' && t >= d.windup && t < end) Object.assign(m, { spin: ((t - d.windup) / d.active) * Math.PI * 2, stretch: 0, tilt: 0, lean: 0 })
@@ -184,9 +195,10 @@ export class Body {
         m.tilt = (a.dx * cos + a.dz * sin) * e
         m.roll = (a.dz * cos - a.dx * sin) * e
         if (d.kind === 'blink') {
-          // 細く伸びて光に溶け、離れた所で元に戻る
+          // 細く伸びて光に溶け、離れた所に現れる
           m.stretch = going ? 0.5 * Math.sin(q * Math.PI) : -0.16 * (1 - rest)
-          m.thin = going && t >= 2 ? 0.75 : 0
+          // 消えている間は、どの攻撃も当たらない
+          m.thin = going && t >= 2 && t < d.ticks - 2 ? 1 : 0
         } else {
           m.hop = Math.sin(q * Math.PI) * 6
           m.stretch = going ? -0.22 * Math.sin(q * Math.PI) : -0.2 * (1 - rest)

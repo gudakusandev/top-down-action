@@ -1,9 +1,10 @@
-// 指の操作を実際に流して確かめる。先に npm run build しておく。
+// 指の操作を実際に流して確かめる。先に npm run build しておく。別の所に作った物を見るときは、DIST にその場所を入れる。
+// 重い機械では、名前を渡して分けて流せる(play, modes, trial, soak)
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 const { chromium, devices } = createRequire(import.meta.url)('playwright')
 const browser = await chromium.launch()
-const url = `file://${resolve('dist/index.html')}?dev`
+const url = `file://${resolve(process.env.DIST ?? 'dist', 'index.html')}?dev`
 let bad = 0
 const check = (name, ok, got) => { console.log(`${ok ? '○' : '×'} ${name}${ok ? '' : ` → ${JSON.stringify(got)}`}`); if (!ok) bad++ }
 
@@ -81,7 +82,7 @@ async function modes() {
   while ((await team()).length) await page.tap('[data-drop="0"]')
   check('編成が空なら始められない', await page.locator('[data-cmd=start]').isDisabled())
   for (const id of ['itomaki', 'mochizuki']) await page.tap(`[data-add=${id}]`)
-  check('足した順に並ぶ', (await team()).join() === '小型,巨大型', await team())
+  check('足した順に並ぶ', (await team()).join() === 'イトマキ,モチヅキ', await team())
   check('上限いっぱいなら足せない', await page.locator('[data-add=hanekake]').isDisabled())
   await page.tap('[data-cmd=start]')
   const r = await page.evaluate(async () => {
@@ -112,6 +113,37 @@ async function modes() {
   await ctx.close()
 }
 
+/** 見分けの試験。戦っている間は何の型か分からず、終わると明かされる */
+async function trial() {
+  const ctx = await browser.newContext({ ...devices['iPhone 15 landscape'] })
+  const page = await ctx.newPage()
+  page.on('pageerror', (e) => check('試験でエラーなし', false, String(e)))
+  await page.goto(url)
+  await page.tap('[data-do=trial]')
+  await page.tap('[data-value=bug]')
+  await page.tap('[data-value=dummy]')
+  await page.tap('[data-cmd=start]')
+  const look = () => page.evaluate(() => ({
+    bare: game.view.bare, forms: game.battle.units.map((u) => u.formId), mains: game.battle.units.map((u) => game.data.forms[u.formId].main),
+    seen: document.getElementById('hud').innerText, names: game.battle.units.flatMap((u) => { const f = game.data.forms[u.formId]; return [f.name, ...Object.values(f.moves).flatMap((m) => [m.normal, m.big]).filter(Boolean).map((id) => game.data.moves[id].name)] }),
+  }))
+  const a = await look()
+  check('試験では、選んだ種の、違う型が2体出る', a.bare && a.mains.every((m) => m === 'bug') && a.forms[0] !== a.forms[1], a)
+  check('試験の間は、型と技の名前が出ない', !a.names.some((n) => a.seen.includes(n)), a.seen)
+  await page.tap('#pause')
+  await page.tap('[data-cmd=restart]')
+  check('試験の「はじめから」は、同じ2体', (await look()).forms.join() === a.forms.join())
+  await page.evaluate(() => { const u = game.battle.units[1]; u.hp = 0; u.action = { type: 'down', t: 0 } })
+  await page.waitForSelector('.was', { timeout: 15000 })
+  const told = await page.evaluate((ids) => { const s = document.querySelector('.was').innerText; return ids.every((id) => s.includes(game.data.forms[id].name)) }, a.forms)
+  check('終わると、何だったかを明かす', told)
+  await page.tap('[data-cmd=menu]')
+  await page.tap('[data-do=trial]')
+  await page.tap('[data-cmd=start]')
+  check('試験をやめると、名前と飾りが戻る', !(await look()).bare)
+  await ctx.close()
+}
+
 /** AI同士の対戦を何度も始め直し、エラーや、描画の部品の増え続けがないか見る */
 async function soak() {
   const page = await (await browser.newContext({ ...devices['iPhone 15 landscape'] })).newPage()
@@ -131,6 +163,8 @@ async function soak() {
   check('始め直しても、描画の部品が増え続けない', Math.min(...r.slice(6)) <= Math.max(...r.slice(0, 6)), r)
   check('連続対戦でエラーなし', errors.length === 0, errors)
 }
-await Promise.all([run('iPhone 15 landscape'), run('iPhone 15'), modes(), soak()])
+const parts = { play: () => Promise.all([run('iPhone 15 landscape'), run('iPhone 15')]), modes, trial, soak }
+const only = process.argv.slice(2)
+await Promise.all(Object.keys(parts).filter((n) => !only.length || only.includes(n)).map((n) => parts[n]()))
 await browser.close()
 process.exitCode = bad ? 1 : 0

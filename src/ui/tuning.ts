@@ -66,8 +66,8 @@ function moveRows(id: string, m: Move): Row[] {
     { path: `${p}.cost`, label: '気力', step: 1, min: 0, max: 100 },
     { path: `${p}.windup`, label: '出るまで(1/60秒)', step: 1, min: m.aimLock, max: 120 },
     { path: `${p}.recovery`, label: '出した後の隙', step: 1, min: 0, max: 120 },
-    { path: `${p}.shape.${reach}`, label: reach === 'radius' ? '範囲の広さ' : '射程', step: reach === 'radius' ? 2 : 4, min: 10, max: 300 },
-    { path: `${p}.knock`, label: '押し返し', step: 4, min: 0, max: 160 },
+    { path: `${p}.shape.${reach}`, label: reach === 'radius' ? '範囲の広さ' : '射程', step: reach === 'radius' ? 2 : 4, min: 10, max: 480 },
+    { path: `${p}.knock`, label: '押し返し', step: 4, min: 0, max: 240 },
   ]
   if (s.type === 'shot') rows.push({ path: `${p}.shape.speed`, label: '飛ぶ速さ', step: 10, min: 40, max: 900 })
   if (m.dash) rows.push({ path: `${p}.dash.max`, label: '踏み込み', step: 4, min: 0, max: 200 })
@@ -132,11 +132,16 @@ export class Tuning {
   private draw(keep = false): void {
     const scroll = keep ? (this.el.querySelector('.rows')?.scrollTop ?? 0) : 0
     const t = text.tuning
-    const tabs = [['common', '共通'], ...Object.entries(this.data.forms).map(([id, f]) => [id, f.name])]
+    const { forms, species } = this.data
+    // 16の型は1列に並ばないので、メインの種を選んでから、その種の4つの型を選ぶ
+    const main = forms[this.tab]?.main
+    const of = (s: string): string[] => Object.keys(forms).filter((id) => forms[id].main === s)
+    const tab = (id: string, name: string, on: boolean): string => `<button data-tab="${id}" class="${on ? 'on' : ''}" aria-pressed="${on}">${name}</button>`
     const warn = checkData(this.data)
     const n = Object.keys(this.changed).length
     this.el.innerHTML = `
-      <header><div class="tabs">${tabs.map(([id, name]) => `<button data-tab="${id}" class="${id === this.tab ? 'on' : ''}">${name}</button>`).join('')}</div>
+      <header><div class="tabs">${tab('common', '共通', !main)}${Object.keys(species).map((s) => tab(of(s)[0], species[s].name, s === main)).join('')}</div>
+        <div class="tabs">${main ? of(main).map((id) => tab(id, forms[id].name, id === this.tab)).join('') : ''}</div>
         <button data-do="close" class="main">${t.close}</button></header>
       <div class="rows">${warn.length ? `<p class="warn">${warn.join('<br>')}</p>` : ''}${this.rows().map((g) => `
         <section>${g.title ? `<h3>${g.title}</h3>` : ''}${g.rows.map((r) => this.row(r)).join('')}</section>`).join('')}

@@ -25,6 +25,9 @@ export class Stage {
     s.height = `${this.height}px`
     s.transform = this.rotated ? `translateX(${w}px) rotate(90deg)` : 'none'
     s.setProperty('--k', String(this.scale))
+    // 画面の寸法の条件(@media)は、回した後の向きを見てくれないので、狭いときの詰め方は、この印で切り替える
+    this.root.classList.toggle('narrow', this.width < 800)
+    this.root.classList.toggle('low', this.height < 360)
   }
 
   /** ボタンや文字の大きさの倍率 */

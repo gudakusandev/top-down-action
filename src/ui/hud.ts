@@ -26,6 +26,8 @@ export class Hud {
   private call: HTMLElement
   private callLeft = 0
   private cache = new Map<HTMLElement, string>()
+  /** 見分けの試験。型の名前と、技の名前を出さない */
+  private bare = false
 
   constructor(root: HTMLElement, buttons: Record<ButtonName, HTMLElement>) {
     this.buttons = buttons
@@ -44,7 +46,8 @@ export class Hud {
     $(buttons.lock, '.move').textContent = text.buttons.lock
   }
 
-  reset(): void {
+  reset(bare: boolean): void {
+    this.bare = bare
     this.self.unit = this.foe.unit = -1
     this.callLeft = 0
     this.call.hidden = true
@@ -53,7 +56,7 @@ export class Hud {
   /** 棒が表す個体が替わったとき。減り方の跡は引き継がない */
   private assign(b: Battle, p: Panel, x: Unit): void {
     p.unit = x.id
-    p.name.textContent = b.form(x).name
+    p.name.textContent = this.bare ? text.buttons.hidden : b.form(x).name
     p.lagValue = x.hp / x.maxHp
     p.bands.forEach((el, i) => {
       el.textContent = text.bands[BANDS[i]]
@@ -102,17 +105,22 @@ export class Hud {
     this.rest(b, this.foe, t, false)
     if (this.callLeft > 0 && (this.callLeft -= dt) <= 0) this.call.hidden = true
     const now = b.currentMoves(u)
-    this.button('normal', b.move(now.normal).name, '', 1)
+    const name = (kind: 'normal' | 'big', id: string): string => (this.bare ? text.buttons[kind] : b.move(id).name)
+    this.button('normal', name('normal', now.normal), '', 1)
     if (!now.big) this.button('big', text.buttons.noBig, 'none', 0)
     else {
       const m = b.move(now.big)
-      this.button('big', m.name, u.energy < m.cost ? 'low' : b.bigReaches(u) ? '' : 'short', u.energy / m.cost)
+      // 縛られている間は、体ごと動く大技も出せない
+      if (b.rooted(u, m)) this.button('big', text.buttons.held, 'none', 0)
+      else this.button('big', name('big', now.big), u.energy < m.cost ? 'low' : b.bigReaches(u) ? '' : 'short', u.energy / m.cost)
     }
     const cost = b.dodgeOf(u).cost
     // 相手が1体のときは、狙いを替えても変わらないので薄くする。位置と意味は変えない
     const alone = b.enemies(u).length < 2
     this.put(this.buttons.lock, String(alone), () => this.buttons.lock.classList.toggle('alone', alone))
-    this.button('dodge', text.buttons.dodge, u.energy >= cost ? '' : 'low', u.energy / cost)
+    // 縛られると、歩くことも避けることもできない。押す前に、いちばん先に頼るボタンで分かるようにする
+    if (u.held > 0) this.button('dodge', text.buttons.held, 'none', 0)
+    else this.button('dodge', text.buttons.dodge, u.energy >= cost ? '' : 'low', u.energy / cost)
     this.arrows.forEach((el, i) => {
       const a = arrows[i]
       this.put(el, a ? `${a.x.toFixed(0)},${a.y.toFixed(0)},${a.angle.toFixed(2)},${a.danger}` : '', () => {
@@ -137,6 +145,8 @@ export class Hud {
         void el.offsetWidth
         el.classList.add('swap')
       }
+      // 技の名前を出さないときは、ボタンの種類だけを1行で書く
+      el.classList.toggle('plain', label === text.buttons[name])
       el.classList.toggle('none', state === 'none')
       el.classList.toggle('low', state === 'low')
       el.classList.toggle('short', state === 'short')

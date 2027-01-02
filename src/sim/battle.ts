@@ -81,6 +81,8 @@ export class Battle {
   private nextBlow = 1
   private nextThing = 1
   private nextSerial = 1
+  /** 気力が足りないまま出した技の通し番号 */
+  private faint = new Set<number>()
   /** 全員を1体ずつ動かしている間か。この間、ほかの個体は、ティックの始めの姿で見る。番号の若い方が有利にならないように */
   private early = false
   /** ティックの始めに、消えていた個体 */
@@ -182,13 +184,16 @@ export class Battle {
       const z = aim ? u.z : a.z0
       return { shape: { ...m.shape, outer: aim ? this.span(u, m.shape.outer) : a.span }, pose: { x, z, facing: u.facing, radius, aimX, aimZ } }
     }
-    const left = aim ? aim.dash : a.dashLeft
-    let x = u.x + Math.cos(u.facing) * left
-    let z = u.z + Math.sin(u.facing) * left
-    const lim = this.data.rules.arenaRadius - radius
-    const d = Math.hypot(x, z)
-    if (d > lim) { x *= lim / d; z *= lim / d }
+    const { x, z } = aim ? this.dashEnd(u, aim.dash) : { x: u.x + Math.cos(a.dashWay) * a.dashLeft, z: u.z + Math.sin(a.dashWay) * a.dashLeft }
     return { shape: m.shape, pose: { x, z, facing: u.facing, radius, aimX, aimZ } }
+  }
+
+  /** 踏み込んだ先。戦場の外なら、中へ戻した所 */
+  private dashEnd(u: Unit, dash: number): { x: number; z: number } {
+    const x = u.x + Math.cos(u.facing) * dash
+    const z = u.z + Math.sin(u.facing) * dash
+    const k = Math.min(1, (this.data.rules.arenaRadius - this.form(u).radius) / (Math.hypot(x, z) || 1))
+    return { x: x * k, z: z * k }
   }
 
   /** 前へ転がれる長さ。戦場の端で止まる */
@@ -385,17 +390,18 @@ export class Battle {
     const { startGap, arenaRadius } = this.data.rules
     const foes = this.units.filter((u) => u.team !== team && u.hp > 0)
     const side = team === 0 ? -1 : 1
-    if (foes.length === 0) return { x: side * (startGap / 2 + form.radius), z: 0 }
-    const fell = this.lead(team)
+    const home = { x: side * (startGap / 2 + form.radius), z: 0 }
+    const fell = foes.length ? this.lead(team) : home
     const lim = arenaRadius - form.radius
     let best = { x: 0, z: 0 }
     let top = -Infinity
-    for (let r = 0; r <= RINGS; r++) {
+    // 相手が居ないときは、始めの場所がふさがっていなければそこ、ふさがっていればその近く
+    for (let r = foes.length ? 0 : -1; r <= RINGS; r++) {
       for (let i = 0; i < SPOKES; i++) {
         const a = (i / SPOKES) * TAU
-        const x = (Math.cos(a) * lim * r) / RINGS
-        const z = (Math.sin(a) * lim * r) / RINGS
-        const near = Math.min(...foes.map((o) => Math.hypot(o.x - x, o.z - z) - this.form(o).radius - form.radius))
+        const x = r < 0 ? home.x : (Math.cos(a) * lim * r) / RINGS
+        const z = r < 0 ? home.z : (Math.sin(a) * lim * r) / RINGS
+        const near = foes.length ? Math.min(...foes.map((o) => Math.hypot(o.x - x, o.z - z) - this.form(o).radius - form.radius)) : startGap
         if (this.things.some((w) => this.toThing(w, x, z) < form.radius + (this.spec(w).solid ? CLEAR : w.team !== team && this.spec(w).slow ? WARD - this.spec(w).radius : -Infinity))) continue
         const score = -Math.abs(near - startGap) - 0.05 * Math.hypot(fell.x - x, fell.z - z)
         if (score > top + 1e-9) { top = score; best = { x, z } }
@@ -440,8 +446,8 @@ export class Battle {
         if (a.aimed) { turning = false; if (a.t < m.windup + live) moveScale = 0 }
         if (a.aimed && a.dashLeft > 0.001) {
           const d = Math.min(a.dashLeft, a.dashPerTick)
-          u.x += Math.cos(u.facing) * d
-          u.z += Math.sin(u.facing) * d
+          u.x += Math.cos(a.dashWay) * d
+          u.z += Math.sin(a.dashWay) * d
           a.dashLeft -= d
         }
         a.t++
@@ -517,8 +523,11 @@ export class Battle {
     a.aimZ = aim.z
     a.x0 = u.x
     a.z0 = u.z
-    a.dashLeft = aim.dash
-    a.dashPerTick = aim.dash / Math.max(1, m.windup - a.t)
+    // 着く所は、ここで決めたら動かさない。端では、端に沿う向きへ真っすぐ踏み込む
+    const end = this.dashEnd(u, aim.dash)
+    a.dashLeft = aim.dash > 0 ? Math.hypot(end.x - u.x, end.z - u.z) : 0
+    a.dashWay = Math.atan2(end.z - u.z, end.x - u.x)
+    a.dashPerTick = a.dashLeft / Math.max(1, m.windup - a.t)
     if (m.path === 'roll' && m.shape.type === 'line') a.span = this.span(u, m.shape.outer)
     // 固まる前に押されていた勢いも、ここで止める
     if (m.kind === 'big') u.kx = u.kz = 0
@@ -527,7 +536,8 @@ export class Battle {
   /** 背後へ回る技。消えるときに物を残し、しばらくしてから相手の背後に現れる */
   private slip(u: Unit, a: Acting, m: Move, s: { at: number; ticks: number }): void {
     if (a.t === s.at && m.leave) this.leave(u, m.leave, u.x, u.z, u.facing, a.mult)
-    if (a.t === s.at + s.ticks) this.slipBehind(u, m)
+    // まだ消えている最後の1ティックで移る。元の場所に、姿も当たりも戻らない
+    if (a.t === s.at + s.ticks - 2) this.slipBehind(u, m)
   }
 
   /** 狙った相手の背後へ移る。戦場の端で背後が空いていなければ、横へ回る。遠すぎれば、手前までしか行けない */
@@ -623,7 +633,7 @@ export class Battle {
     const prey = p.lure ? this.enemies(u).filter((o) => o.targetId === u.id && o.lureGuard === 0) : []
     for (const o of prey) o.lureGuard = this.data.rules.lureGuard
     const alone = !this.units.some((o) => o.team !== u.team && o.hp > 0)
-    this.things.push({ id, kind, ownerId: u.id, team: u.team, serial, x, z, angle, t: 0, life: alone ? Math.min(p.life, this.data.rules.leftover) : p.life, hp: p.hp ?? 1, mult, wait: 0, prey: prey.map((o) => o.id) })
+    this.things.push({ id, kind, ownerId: u.id, team: u.team, serial, x, z, angle, t: 0, life: alone ? Math.min(p.life, this.data.rules.leftover) : p.life, hp: p.hp ?? 1, mult, wait: 0, prey: prey.map((o) => o.id), fading: alone })
     this.events.push({ type: 'place', id, kind, x, z })
   }
 
@@ -631,7 +641,11 @@ export class Battle {
     for (const w of this.blows) {
       if (++w.t !== w.wait + 1) continue
       this.events.push({ type: 'blow', id: w.id, moveId: w.moveId, x: w.pose.aimX, z: w.pose.aimZ })
-      if (w.shape.type === 'shot') this.fire(w.ownerId, w.team, w.moveId, w.mult, w.shape, w.pose, 0)
+      if (w.shape.type === 'shot') {
+        const serial = this.nextSerial++
+        if (this.faint.has(w.serial)) this.faint.add(serial)
+        this.fire(w.ownerId, w.team, w.moveId, w.mult, w.shape, w.pose, serial)
+      }
     }
   }
 
@@ -639,14 +653,18 @@ export class Battle {
     // 相手が居なくなったら、残した側の物は早めに片付く。次の1体が、罠の中へ出てこないように
     for (const team of [0, 1]) {
       if (this.units.some((u) => u.team === team && u.hp > 0)) continue
-      for (const w of this.things) if (w.team !== team) w.life = Math.min(w.life, w.t + this.data.rules.leftover)
+      for (const w of this.things) {
+        if (w.team === team || w.fading) continue
+        w.fading = true
+        w.life = Math.min(w.life, w.t + this.data.rules.leftover)
+      }
     }
     for (const w of this.things) {
       const gun = this.spec(w).shoots
       if (gun) {
-        // 撃つ相手が居ない間は、時を止めて待つ。出てきた直後も、しばらくは撃たない
-        if (!this.units.some((o) => o.team !== w.team && o.hp > 0 && o.action.type !== 'enter')) { w.wait = gun.every; continue }
-        if (w.wait > 0) { w.wait--; continue }
+        // 撃つ相手が居ない間は、時を止めて待つ。出てきた直後も、しばらくは撃たない。残る時間だけは減っていく
+        if (!this.units.some((o) => o.team !== w.team && o.hp > 0 && o.action.type !== 'enter')) { w.wait = gun.every; if (w.fading) w.life--; continue }
+        if (w.wait > 0) { w.wait--; if (w.fading) w.life--; continue }
       }
       w.t++
       if (!gun) continue
@@ -702,8 +720,20 @@ export class Battle {
   }
 
   private applyKnock(u: Unit): void {
-    u.x += u.kx
-    u.z += u.kz
+    // 強く押されても、通れない物は突き抜けない。刻んで進め、物へ向かう分だけを消す(沿って滑るのは残す)。自分を突いた壁は、向こうへ抜けてよい
+    const walls = this.things.filter((w) => this.bars(w, u) && !(w.serial > 0 && u.reeled === w.serial))
+    const r = this.form(u).radius
+    const n = walls.length ? Math.max(1, Math.ceil(Math.hypot(u.kx, u.kz) / this.data.rules.pushMax)) : 1
+    for (let i = 0; i < n; i++) {
+      for (const w of walls) {
+        if (this.toThing(w, u.x + u.kx / n, u.z + u.kz / n) >= Math.min(r, this.toThing(w, u.x, u.z))) continue
+        const o = this.outward(w, u)
+        const into = u.kx * o.x + u.kz * o.z
+        if (into < 0) { u.kx -= o.x * into; u.kz -= o.z * into }
+      }
+      u.x += u.kx / n
+      u.z += u.kz / n
+    }
     u.kx *= this.data.rules.stagger.knockDecay
     u.kz *= this.data.rules.stagger.knockDecay
   }
@@ -732,7 +762,10 @@ export class Battle {
     }
     const m = this.move(b.moveId)
     if ((m.kind === 'big' && u.energy < m.cost) || this.rooted(u, m)) return
-    const mult = this.energyMult(u.energy)
+    // 気力が足りない通常技も出せるが、払えた分の威力しかなく、相手を止められない
+    const paid = Math.min(1, u.energy / m.cost)
+    if (paid < 1) this.faint.add(this.nextSerial)
+    const mult = this.energyMult(u.energy) * Math.max(this.data.rules.energy.faint, paid)
     u.energy = Math.max(0, u.energy - m.cost)
     this.begin(u, b.moveId, mult, -1)
   }
@@ -764,7 +797,7 @@ export class Battle {
   private begin(u: Unit, moveId: string, mult: number, focus: number): void {
     u.action = {
       type: 'move', moveId, t: 0, mult, aimed: false, aimX: u.x, aimZ: u.z,
-      dashLeft: 0, dashPerTick: 0, hit: [], serial: this.nextSerial++,
+      dashLeft: 0, dashPerTick: 0, dashWay: 0, hit: [], serial: this.nextSerial++,
       x0: u.x, z0: u.z, span: 0, part: 0, quick: false, chain: false, focus,
     }
     this.events.push({ type: 'moveStart', unit: u.id, moveId })
@@ -778,7 +811,7 @@ export class Battle {
       const dz = Math.sin(a)
       const x = pose.x + dx * pose.radius
       const z = pose.z + dz * pose.radius
-      this.shots.push({ id: this.nextShot++, ownerId, team, moveId, mult, x, z, px: x, pz: z, dx, dz, left: s.range - s.radius, age: 0, serial })
+      this.shots.push({ id: this.nextShot++, ownerId, team, moveId, mult, x, z, px: x, pz: z, ox: pose.x, oz: pose.z, dx, dz, left: s.range - s.radius, age: 0, serial })
     }
   }
 
@@ -830,7 +863,14 @@ export class Battle {
   bigReaches(u: Unit): boolean {
     const t = this.target(u)
     const id = this.currentMoves(u).big
-    return t !== null && id !== null && this.gap(u, t) <= trueReach(this.move(id), this.form(u).radius, this.form(t).radius)
+    if (t === null || id === null) return false
+    const m = this.move(id)
+    const g = this.gap(u, t)
+    const r = this.form(u).radius
+    const tr = this.form(t).radius
+    // 足元に穴のある技は、近すぎても届かない
+    if ((m.shape.type === 'arc' || m.shape.type === 'line') && g < gapRange(m, r, tr).min) return false
+    return g <= trueReach(m, r, tr)
   }
 
   /** 大技が、もう止められない段階に入っているか */
@@ -907,8 +947,8 @@ export class Battle {
       s.z += s.dz * d
       s.left -= d
       s.age++
-      // 物の中から外へ撃つ弾は止めない
-      const wall = this.things.find((w) => this.stops(w, s.team) && this.toThing(w, s.x, s.z) <= size && (s.age > 1 ? this.toThing(w, s.px, s.pz) > size : this.toThing(w, s.px, s.pz) > 0))
+      // 物の中から外へ撃つ弾は止めない。中から撃ったかは、弾の出る縁ではなく、撃った体の芯で見る
+      const wall = this.things.find((w) => this.stops(w, s.team) && this.toThing(w, s.x, s.z) <= size && (s.age > 1 ? this.toThing(w, s.px, s.pz) > size : this.toThing(w, s.ox, s.oz) > Math.max(0, this.toThing(w, s.x, s.z))))
       if (wall) {
         s.left = 0
         this.events.push({ type: 'block', id: wall.id, kind: wall.kind, x: s.x, z: s.z })
@@ -931,7 +971,9 @@ export class Battle {
     this.shots = this.shots.filter((s) => s.left > 0.001)
     for (const w of this.things) if (w.hp <= 0.001) this.events.push({ type: 'break', id: w.id, kind: w.kind, x: w.x, z: w.z })
     this.things = this.things.filter((w) => w.hp > 0.001)
-    for (const h of found) this.applyHit(h)
+    // 相打ちで倒れても、当てた分の働き(つるを残すなど)は、どちらの側にも同じに出る
+    const alive = this.units.map((u) => u.hp > 0)
+    for (const h of found) this.applyHit(h, alive[h.from.id])
   }
 
   /** その物は、その側の弾を止めるか */
@@ -952,7 +994,7 @@ export class Battle {
     return false
   }
 
-  private applyHit({ from, to, moveId, mult, dx, dz, via, serial }: Found): void {
+  private applyHit({ from, to, moveId, mult, dx, dz, via, serial }: Found, alive: boolean): void {
     if (to.hp <= 0) return
     const m = this.move(moveId)
     const rules = this.data.rules
@@ -963,7 +1005,7 @@ export class Battle {
     const damage = m.power * mult * this.form(from).stats.power * (braced ? this.dodgeOf(to).guard ?? 1 : 1)
     to.hp = Math.max(0, to.hp - damage)
     // 大技は、向きと範囲が固まった後は止まらない。描いた危険色の場所に必ず出る
-    const steady = braced || this.committed(to)
+    const steady = braced || this.committed(to) || this.faint.has(serial)
     let reels = false
     if (!steady) {
       const again = serial > 0 && to.reeled === serial
@@ -995,7 +1037,7 @@ export class Battle {
         this.events.push({ type: 'hold', unit: to.id })
       }
     }
-    if (to.team !== from.team && from.hp > 0) {
+    if (to.team !== from.team && alive) {
       const a = from.action
       const own = a.type === 'move' && a.moveId === moveId && (via === 'body' || a.serial === serial) ? a : null
       // 2体に掛かったら、近い方へ続ける
@@ -1048,6 +1090,18 @@ export class Battle {
     }
   }
 
+  /** 物のいちばん近い所から体への向き。ちょうど重なっていれば、置いた側から見て奥への向き */
+  private outward(w: Thing, u: Unit): { x: number; z: number } {
+    const h = this.spec(w).halfLength ?? 0
+    const c = Math.cos(w.angle)
+    const s = Math.sin(w.angle)
+    const along = clamp((u.x - w.x) * c + (u.z - w.z) * s, -h, h)
+    const dx = u.x - w.x - c * along
+    const dz = u.z - w.z - s * along
+    const d = Math.hypot(dx, dz)
+    return d < 0.001 ? { x: s, z: -c } : { x: dx / d, z: dz / d }
+  }
+
   /** 通れない物から押し出す。技で体が動いている間は通す(範囲が固まった後にずれないように) */
   private blockBodies(): void {
     if (this.things.length === 0) return
@@ -1056,16 +1110,17 @@ export class Battle {
       if (u.hp <= 0 || this.passes(u) || (a.type === 'move' && a.aimed && a.t <= this.move(a.moveId).windup + this.liveTicks(this.move(a.moveId)))) continue
       for (const w of this.things) {
         if (!this.bars(w, u)) continue
-        const over = this.form(u).radius - this.toThing(w, u.x, u.z)
+        let over = this.form(u).radius - this.toThing(w, u.x, u.z)
         if (over <= 0) continue
         const h = this.spec(w).halfLength ?? 0
         const c = Math.cos(w.angle)
         const s = Math.sin(w.angle)
-        const along = clamp((u.x - w.x) * c + (u.z - w.z) * s, -h, h)
-        let dx = u.x - w.x - c * along
-        let dz = u.z - w.z - s * along
-        const d = Math.hypot(dx, dz)
-        if (d < 0.001) { dx = -s; dz = c } else { dx /= d; dz /= d }
+        let { x: dx, z: dz } = this.outward(w, u)
+        // この壁を生やした技でひるんでいる間だけは、近い方ではなく、置いた側から見て向こうへ出す。向こうに体が収まらないときは、近い方へ
+        if (h > 0 && a.type === 'stun' && w.serial > 0 && u.reeled === w.serial && Math.abs((u.x - w.x) * c + (u.z - w.z) * s) < h) {
+          const out = this.form(u).radius + this.spec(w).radius - (u.x - w.x) * s + (u.z - w.z) * c
+          if (Math.hypot(u.x + s * out, u.z - c * out) <= this.data.rules.arenaRadius - this.form(u).radius) { dx = s; dz = -c; over = out }
+        }
         const k = Math.min(over, this.data.rules.pushMax)
         u.x += dx * k
         u.z += dz * k

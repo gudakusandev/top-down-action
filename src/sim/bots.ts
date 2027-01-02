@@ -172,8 +172,8 @@ class Player implements Brain {
     if (big) {
       let at = this.dodgeAt.get(old.serial)
       if (at === undefined) {
-        const danger = this.rng() < 0.7 && gap < gapRange(big, b.form(foe).radius).max + 25
-        at = danger ? b.tick - this.late - old.t + big.windup - 5 + this.between(-3, 3) : Infinity
+        const danger = big.shape.type !== 'none' && this.rng() < 0.7 && gap < gapRange(big, b.form(foe).radius).max + 25
+        at = danger ? b.tick - this.late - old.t + big.windup + (big.delay ?? 0) - 5 + this.between(-3, 3) : Infinity
         this.dodgeAt.set(old.serial, at)
       }
       if (b.tick >= at) {
@@ -287,8 +287,8 @@ export class Rookie implements Brain {
     if (m?.kind === 'big') {
       let when = this.plan.get(old.serial)
       if (when === undefined) {
-        const danger = gap < gapRange(m, b.form(foe).radius).max + 30 && this.rng() < h.dodge
-        when = danger ? b.tick - this.late - old.t + m.windup - 6 + this.between(-h.slip, h.slip) : Infinity
+        const danger = m.shape.type !== 'none' && gap < gapRange(m, b.form(foe).radius).max + 30 && this.rng() < h.dodge
+        when = danger ? b.tick - this.late - old.t + m.windup + (m.delay ?? 0) - 6 + this.between(-h.slip, h.slip) : Infinity
         this.plan.set(old.serial, when)
       }
       if (b.tick >= when) {

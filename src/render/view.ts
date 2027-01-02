@@ -1,15 +1,16 @@
 import * as THREE from 'three'
 import type { Battle } from '../sim/battle.ts'
-import type { Band, GameData, Pose, Shape, SimEvent, Unit } from '../sim/types.ts'
+import type { Band, GameData, SimEvent, Unit } from '../sim/types.ts'
 import { BANDS } from '../sim/types.ts'
 import { gapRange, trueReach } from '../sim/data.ts'
 import { clamp, lerp } from '../sim/math.ts'
 import { around, color, footing, lineMat, overlay } from './materials.ts'
 import { Body, LAND } from './body.ts'
-import { type Pairs, Strip, arcPairs, shapePairs } from './strip.ts'
+import { type Pairs, Strip, arcPairs } from './strip.ts'
 import { DangerMarks } from './danger.ts'
 import { Shots } from './shots.ts'
 import { Things } from './things.ts'
+import { Fx } from './fx.ts'
 import { Particles } from './particles.ts'
 import type { Garden } from './garden.ts'
 import type { Look, Marks } from './look/look.ts'
@@ -39,15 +40,9 @@ class UnitView {
   edges: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>[] = []
   /** 射程の線の暗い縁。灯籠の近くの明るい地面でも線が沈まないようにする */
   edgeBack: Strip
-  swing: Strip
   bigMark: Strip
   just: Strip
   justLife = 0
-  swingLife = 0
-  swingFull = 1
-  swingPairs: Pairs = []
-  /** 弧の通常技。刃の形で描く */
-  blade = false
   energy = 1
   bandGlow = 0
   landed = true
@@ -60,10 +55,9 @@ class UnitView {
     this.ringThrough = new Strip(overlay(team, 0.15, true), 5)
     this.zone = new Strip(around(overlay(team, 0.1)), 2)
     this.edgeBack = new Strip(around(overlay(c.ink, 0.4)), 2.5)
-    this.swing = new Strip(overlay(c.text, 0.8), 8.2)
     this.bigMark = new Strip(overlay(team, 1), 4)
     this.just = new Strip(overlay(c.text, 1), 11)
-    scene.add(this.bigMark.mesh, this.just.mesh, body.group, this.ringBack.mesh, this.ringFull.mesh, this.ring.mesh, this.ringThrough.mesh, this.zone.mesh, this.edgeBack.mesh, this.swing.mesh)
+    scene.add(this.bigMark.mesh, this.just.mesh, body.group, this.ringBack.mesh, this.ringFull.mesh, this.ring.mesh, this.ringThrough.mesh, this.zone.mesh, this.edgeBack.mesh)
     for (let i = 0; i < 3; i++) {
       const pts: THREE.Vector3[] = []
       for (let k = 0; k <= 40; k++) { const a = -FAN + (k / 40) * FAN * 2; pts.push(new THREE.Vector3(Math.cos(a), 0, Math.sin(a))) }
@@ -88,9 +82,9 @@ export class View {
   private garden!: Garden
   private danger!: DangerMarks
   private things!: Things
+  private fx!: Fx
   private marks: Marks
   private particles = new Particles()
-  private columns: { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; life: number; full: number }[] = []
   private team = 0
   /** 見分けの試験。体の色と飾りを隠す。reset の前に決める */
   bare = false
@@ -149,7 +143,6 @@ export class View {
       o.material.dispose()
     })
     this.scene.clear()
-    this.columns = []
     this.units = []
     this.team = team
     this.shake = 0
@@ -160,6 +153,7 @@ export class View {
     this.danger = new DangerMarks(this.scene, this.marks)
     this.shots = new Shots(this.scene, this.marks, this.particles)
     this.things = new Things(this.scene, this.look, this.marks, this.particles)
+    this.fx = new Fx(this.scene, this.look, this.marks, this.particles, this.sin, this.cos, team, (id) => this.units[id].body)
     this.sync(b)
     const c = this.focus(b, 1)
     this.camX = c.x
@@ -194,19 +188,11 @@ export class View {
     this.sync(b)
     for (const e of events) {
       this.things.event(b, e)
-      if (e.type === 'active') {
-        const u = b.units[e.unit]
+      this.fx.event(b, e)
+      if (e.type === 'active' || e.type === 'blow') {
         const m = b.move(e.moveId)
-        // 体を離れて遅れて当たる技は、当たる時(blow)に光らせる
-        if (m.shape.type === 'shot' || m.shape.type === 'none' || m.delay !== undefined) continue
-        const v = this.units[e.unit]
-        const { shape, pose } = b.strike(u)
-        const pairs = shapePairs(shape, pose)
-        v.swingPairs = pairs
-        v.blade = m.kind !== 'big' && m.shape.type === 'arc'
-        v.swingLife = v.swingFull = (m.active + (m.kind === 'big' ? 10 : 5)) / 60
-        v.swing.mesh.material.color.copy(m.kind === 'big' ? this.marks.danger : u.team === this.team ? this.marks.ally : this.marks.enemy)
-        if (m.kind === 'big') this.bigRelease(shape, pose, pairs)
+        // 大技が当たり始めた揺れ。体を離れて遅れて当たる技は、当たる時(blow)に揺らす
+        if (m.kind === 'big' && m.shape.type !== 'none' && (m.delay === undefined || e.type === 'blow')) this.shake = Math.max(this.shake, 3)
       } else if (e.type === 'hit') {
         const big = b.move(e.moveId).kind === 'big'
         this.units[e.to].body.hit(big)
@@ -228,38 +214,7 @@ export class View {
         }
       } else if (e.type === 'band') this.units[e.unit].bandGlow = 1
     }
-  }
-
-  private bigRelease(s: Shape, p: Pose, pairs: Pairs): void {
-    if (!pairs.length) return
-    this.shake = Math.max(this.shake, 3)
-    for (let i = 0; i < 22; i++) {
-      const q = pairs[Math.floor(Math.random() * pairs.length)]
-      const k = Math.random()
-      this.particles.add(q[0] + (q[2] - q[0]) * k, 1, q[1] + (q[3] - q[1]) * k, 0, 50 + Math.random() * 70, 0, 0.3 + Math.random() * 0.25, 4, this.marks.dust, 240)
-    }
-    let g: THREE.BufferGeometry | null = null
-    const at = new THREE.Vector3()
-    let rot = 0
-    if (s.type === 'circle' && s.at === 'target') {
-      g = new THREE.CylinderGeometry(s.radius * 0.55, s.radius * 0.55, 130, 16, 1, true)
-      at.set(p.aimX, 65, p.aimZ)
-    } else if (s.type === 'line') {
-      const from = p.radius + 4
-      const to = p.radius + s.outer
-      g = new THREE.BoxGeometry(to - from, 2, s.halfWidth * 1.3)
-      const mid = (from + to) / 2
-      // 地面すれすれに描き、危険色の範囲とずれて見えないようにする
-      at.set(p.x + Math.cos(p.facing) * mid, 1.5, p.z + Math.sin(p.facing) * mid)
-      rot = -p.facing
-    }
-    if (!g) return
-    const mesh = new THREE.Mesh(g, overlay(this.marks.text, 0.9))
-    mesh.position.copy(at)
-    mesh.rotation.y = rot
-    mesh.renderOrder = 12
-    this.scene.add(mesh)
-    this.columns.push({ mesh, life: 0.24, full: 0.24 })
+    this.fx.tick(b)
   }
 
   /** 使っている形の数。対戦を重ねても増え続けないかの確認用 */
@@ -295,9 +250,9 @@ export class View {
       // 同じくらいの大きさどうしは、隠れても半分までなので、そのまま重ねる
       for (const o of at) {
         if (o.u.hp <= 0 || front.r < o.r * 1.5 || o.z >= front.z) continue
-        // 手前の体が画面の上へ届く高さより、奥の体の真ん中が低ければ、半分より多く隠れている
+        // 手前の体が画面の上へ届く高さ(角や飾りも含む)より、奥の体の真ん中が低ければ、半分より多く隠れている
         const up = (front.z - o.z) * this.sin + o.top * 0.5
-        if (Math.abs(front.x - o.x) > front.r * 0.95 || up > front.top * 0.4 + front.r * 0.9) continue
+        if (Math.abs(front.x - o.x) > front.r * 0.95 || up > front.top * 0.4 + front.r * 1.2) continue
         this.units[o.u.id].ringThrough.mesh.visible = this.units[o.u.id].ring.mesh.visible
         holes.add(this.width / 2 + o.x - px, this.height / 2 - (o.z * this.sin - py) + o.top * 0.5, o.r * 1.25 + o.top * 0.3 + 3)
       }
@@ -324,15 +279,7 @@ export class View {
     this.shots.update(b, this.team, alpha)
     this.danger.update(b, self)
     this.things.update(b, this.team, dt)
-    for (const c of this.columns) {
-      c.life -= dt
-      const q = clamp(c.life / c.full, 0, 1)
-      c.mesh.material.opacity = q > 0.5 ? 0.95 : 0.6
-      if (c.mesh.geometry.type === 'CylinderGeometry') c.mesh.scale.set(0.3 + q * 0.7, 1, 0.3 + q * 0.7)
-      else c.mesh.scale.set(1, 1, 0.2 + q * 0.8)
-      if (c.life <= 0) { this.scene.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh.material.dispose() }
-    }
-    this.columns = this.columns.filter((c) => c.life > 0)
+    this.fx.draw(b, alpha, dt)
     this.garden.update(this.time)
     this.particles.update(dt)
     this.renderer.render(this.scene, this.camera)
@@ -442,17 +389,6 @@ export class View {
       const r = form.radius + 6 + 20 * (1 - (1 - q) ** 2)
       v.just.set(arcPairs(x, z, r, r + 4 * (1 - q) + 1, 0, Math.PI * 2, 48))
       v.just.mesh.material.opacity = q < 0.5 ? 1 : 0.55
-    }
-
-    v.swingLife -= dt
-    v.swing.mesh.visible = v.swingLife > 0
-    if (v.swingLife > 0) {
-      const thin = ours && v.swing.mesh.material.color.equals(this.marks.danger) ? 0.5 : 1
-      const q = v.swingLife / v.swingFull
-      v.swing.mesh.material.opacity = (q > 0.5 ? 0.75 : 0.45) * thin
-      // 弧は、外側の縁で届く所を示し、中ほどを厚くして刃に見せる。
-      // どの形も、初めは当たる所の全部を見せ、弧は振り始めた側から、ほかは根元から消して、勢いの向きを出す
-      v.swing.set(v.swingPairs, v.blade ? (k) => 1 - clamp(q * 2 - (1 - k), 0, 1) * (0.1 + 0.3 * Math.sin(k * Math.PI)) : clamp(1 - q * 1.5, 0, 1))
     }
   }
 }

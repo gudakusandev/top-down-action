@@ -62,7 +62,7 @@ const sheet = async (name) => {
       const end = m.windup + live + m.recovery
       // 溜めの4つ、当たる間の1つ、戻りの3つ
       const marks = [0.25, 0.5, 0.8, 1].map((q) => Math.floor(m.windup * q)).concat([m.windup + Math.ceil(live / 2)], [0.25, 0.55, 0.9].map((q) => Math.floor(m.windup + live + m.recovery * q)))
-      u.action = { type: 'move', moveId: id, t: 0, mult: 1, aimed: false, aimX: u.x + Math.cos(face) * 80, aimZ: u.z + Math.sin(face) * 80, dashLeft: 0, dashPerTick: 0, hit: [], serial: 0, x0: u.x, z0: u.z, span: 0, part: 0, quick: false, chain: false, focus: 0 }
+      u.action = { type: 'move', moveId: id, t: 0, mult: 1, aimed: false, aimX: u.x + Math.cos(face) * 80, aimZ: u.z + Math.sin(face) * 80, dashLeft: 0, dashPerTick: 0, hit: [], serial: 0, x0: u.x, z0: u.z, span: 0, part: 0, quick: false, chain: false, focus: -1 }
       for (let t = 0; t <= end; t++) {
         u.action.t = t
         u.action.aimed = t >= m.windup - m.aimLock

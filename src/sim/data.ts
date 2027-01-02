@@ -46,6 +46,15 @@ export function gapRange(move: Move, selfRadius: number, targetRadius = 0): { mi
   }
 }
 
+/** gapRange の遠い側だけ。毎ティック何度も使うので、入れ物を作らない */
+function farEnd(move: Move, selfRadius: number): number {
+  const s = move.shape
+  if (move.path === 'behind') return move.range ?? 0
+  if (s.type === 'arc' || s.type === 'line') return s.outer + (move.dash?.max ?? 0)
+  if (s.type === 'circle' && s.at === 'self') return s.radius - selfRadius + (move.dash?.max ?? 0)
+  return s.range ?? 0
+}
+
 /** 動かない相手に、実際に当たるいちばん遠い距離。画面に描く用。狙う位置に出す技は、範囲の広さと相手の体の分だけ外にも届く */
 export function trueReach(move: Move, selfRadius: number, targetRadius: number): number {
   const s = move.shape
@@ -77,9 +86,9 @@ export function fullPower(data: GameData, m: Move): number {
 export function longestReach(data: GameData, form: Form): number {
   let best = 0
   for (const b of BANDS) {
-    for (const id of [form.moves[b].normal, form.moves[b].big]) {
-      if (id) best = Math.max(best, gapRange(data.moves[id], form.radius).max)
-    }
+    const { normal, big } = form.moves[b]
+    best = Math.max(best, farEnd(data.moves[normal], form.radius))
+    if (big) best = Math.max(best, farEnd(data.moves[big], form.radius))
   }
   return best
 }
@@ -116,6 +125,7 @@ export function checkData(data: GameData): string[] {
     if (m.times && m.active % m.times !== 0) out.push(`${id}: 当たる長さが、回数で割り切れない`)
     if (m.path === 'roll' && m.shape.type !== 'line') out.push(`${id}: 転がる技は直線だけ`)
     if ((m.path === 'behind') !== (m.slip !== undefined)) out.push(`${id}: 背後へ回る技には slip が要る`)
+    if (m.slip && m.slip.ticks < 2) out.push(`${id}: 消えている時間が短すぎる`)
     if (m.slip && m.slip.at + m.slip.ticks > m.windup - m.aimLock) out.push(`${id}: 背後に出る前に、範囲が固まる`)
     if (m.away && m.away.wait + m.away.ticks > m.recovery) out.push(`${id}: 後ろへ跳び終わる前に、動けるようになる`)
     if ((m.path === 'leap' || m.path === 'loop') && !(m.shape.type === 'circle' && m.shape.at === 'target')) out.push(`${id}: ${m.path} は、狙う位置の円だけ`)

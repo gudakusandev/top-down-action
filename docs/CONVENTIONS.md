@@ -60,24 +60,28 @@
 | 命令 | 中身 |
 |---|---|
 | `npm test` | 計算部分の試験 |
-| `npm run autobattle -- 200` | AI同士の自動対戦。1組あたりの回数を渡す。`--only=連打` で、題にその字を含む表だけ |
-| `npm run autobattle -- 60 --only=編成60` | 編成の総当たり。出す順もすべて試す。`--set=forms.test_huge.stats.hp=230` で、ファイルを書き換えずに値を試せる |
-| `npm run autobattle -- 60 --only=群れ` | 群れとの戦い。全方向をふさがれた場面を、種と時刻つきで出す |
-| `npm run hunt -- 200` | 相手を見ない連打で、どれだけ勝てるかを探す。1組あたりの秒数を渡す。`--ai=strong` で相手の強さ、`--pairs=sn,nn` で組を絞る(s 小型、n 近距離、f 遠距離、h 巨大) |
+| `npm run autobattle -- 20 --only=1対1` | AI同士の自動対戦。16×16の勝率表。1組あたりの回数を渡す。`--only` は題の一部で、付けないと全部(十数分)。`--moves` で技ごとの削った量、`--set=forms.iwakura.stats.hp=230` で、ファイルを書き換えずに値を試せる |
+| `npm run autobattle -- --only=編成60` | 編成同士。上限まで詰めた編成を無作為な相手と戦わせ、合格の4条件を判定する。`--only=編成90` は約5分。`--ai=strong` で強さを変える |
+| `npm run autobattle -- 10 --only=群れ` | 1体や編成で群れに挑む。全方向をふさがれた場面を、種と時刻つきで出す |
+| `npm run hunt -- 200` | 相手を見ない連打で、どれだけ勝てるかを探す。1組あたりの秒数を渡す。`--ai=strong` で相手の強さ、`--pairs=自分-相手,…` で組を絞る |
 | `npm run build` | 1つのHTML(`dist/index.html`)にまとめる |
 | `npm run shots` | 場面ごとのスクリーンショット(先に build)。`-- 出力先 場面名` で絞る |
 | `npm run pair -- 前のhtml` | 直す前と後を、6つの場面で左右に並べる(先に build)。前の分は、直す前の `dist/index.html` を写しておく。`-- 前のhtml 出力先 場面名` で絞る |
-| `npm run bodies` | 体を大きく、8方向と技の動きで見る(先に build)。`-- 出力先 near far small huge`、`--energy=0.2` `--speed=1` `--at=x,z` `--face=度` |
+| `npm run bodies` | 体を大きく、8方向と技の動きで見る(先に build)。`-- 出力先 iwakura hanekake` のように型を並べる、`--energy=0.2` `--speed=1` `--at=x,z` `--face=度` |
 | `npm run readable` | 体、輪、線、危険色が地面から見分けられるかを数値で出す(先に build) |
 | `npm run touch` | 指の操作を流して確認(先に build) |
+
+画面の命令は、環境変数 `DIST` で、読む先のフォルダーを替えられる(ふだんは `dist`)。
 
 ## データ
 
 | ファイル | 中身 |
 |---|---|
-| `data/rules.json` | 全体の決まり(気力、回避、距離帯の余裕、戦場の広さ) |
-| `data/forms.json` | 型(体の大きさ、能力値、距離帯、技の枠) |
+| `data/rules.json` | 全体の決まり(気力、ひるみ、見切り、距離帯の余裕、戦場の広さ、編成の上限、群れ) |
+| `data/species.json` | 種(体の大きさ、回避、特性) |
+| `data/forms.json` | 型(メインとサブ、コスト、能力値、距離帯、得意と苦手、技の枠) |
 | `data/moves.json` | 技 |
+| `data/things.json` | 場に残る物 |
 | `data/ai.json` | AIの性格。能力値には触れない |
 | `data/palette.json` | 画面で使う32色(背景8、4種に各5、表示3、危険1) |
 | `data/garden.json` | 庭の飾りと道具の置き場所 |

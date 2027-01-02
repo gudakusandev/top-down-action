@@ -4,7 +4,7 @@ import type { Move, Pose, Shape, Unit } from '../sim/types.ts'
 import { contact, farther, live, sweeps } from '../sim/shapes.ts'
 import { clamp } from '../sim/math.ts'
 import { lineMat, overlay } from './materials.ts'
-import { Edge, Strip, join, shapeParts } from './strip.ts'
+import { Edge, type Pairs, Strip, chevron, join, shapeParts } from './strip.ts'
 import type { Marks } from './look/look.ts'
 
 /** 濃さ [固まる前の範囲, 満ちた分, 固まった後の範囲, 満ちた分]。自分の大技は薄くし、濃い赤=相手の攻撃にする */
@@ -12,6 +12,9 @@ const OWN = [0.1, 0.18, 0.16, 0.26]
 const FOE = [0.36, 0.54, 0.46, 0.64]
 /** 特性で遅れて出る、通常技の続き。危険色は大技だけのものなので、敵味方の色で薄く出す */
 const SOFT = [0.14, 0.2, 0.14, 0.2]
+
+/** 縮む輪の中は、輪が届くまで当たらない。塗りをここまで薄くして、輪と切れ目を目立たせる */
+const INSIDE = 0.3
 
 /** これから当たる所。t: 構え始めてからの時間 / hit: 当たり始める時間 */
 export interface Zone { m: Move; shape: Shape; pose: Pose; radius: number; team: number; t: number; hit: number; active: number; aimed: boolean }
@@ -73,35 +76,71 @@ export class DangerMarks {
       if (!parts.length) return
       const ours = z.team === self.team
       const big = z.m.kind === 'big'
-      const pairs = join(parts)
+      const ring = z.shape.type === 'ring' ? z.shape : null
       const tone = big ? c.danger : ours ? c.ally : c.enemy
       const [base0, fill0, base1, fill1] = !big ? SOFT : ours ? OWN : FOE
+      const on = z.t > z.hit
+      const now = on && sweeps(z.m, z.shape) ? live(z.m, z.shape, clamp((z.t - z.hit) / z.active, 0, 1), z.radius) : null
       // 動いていく当たりは、自分の体に届く時に合わせる
       const late = ours ? 0 : contact(z.m, z.shape, z.active, z.pose, self.x, self.z, b.form(self).radius)
       const press = z.hit + (late === Infinity ? 0 : late) - b.data.rules.just.ticks
+      // 通り過ぎて、もう当たらない所は消していく
+      const rest = now ? shapeParts(ahead(z.m, z.shape, now), z.pose) : parts
+      const pairs = join(rest)
       v.area.set(pairs)
       v.area.mesh.material.color.copy(tone)
-      v.area.mesh.material.opacity = z.aimed ? base1 : base0
-      v.fill.set(pairs, 0, clamp(z.t / Math.max(1, z.hit - b.data.rules.just.ticks), 0.02, 1))
-      v.fill.mesh.material.color.copy(tone)
-      v.fill.mesh.material.opacity = z.aimed ? fill1 : fill0
-      v.edge.set(parts)
-      // 縁の色で、だれの技かを分ける。自分の範囲は自分の色、相手の範囲は赤で、よける時に白く光る
-      const now = !ours && z.t >= press && z.t <= z.hit + (late === Infinity ? 0 : late)
-      v.edge.line.material.color.copy(now ? c.text : ours ? c.ally : tone)
-      v.area.mesh.visible = v.fill.mesh.visible = v.edge.line.visible = true
-      if (z.t > z.hit && sweeps(z.m, z.shape)) {
-        const p = clamp((z.t - z.hit) / z.active, 0, 1)
-        const at = live(z.m, z.shape, p, z.radius)
-        v.front.set(at.type === 'ring' ? ringPairs(at, z.pose) : join(shapeParts(at, z.pose)))
-        v.front.mesh.visible = true
+      // 当たった後の赤は、次の動きの邪魔になるので薄くする
+      v.area.mesh.material.opacity = (z.aimed ? base1 : base0) * (ring ? INSIDE : on && !now ? 0.6 : 1)
+      v.area.mesh.visible = true
+      if (!on) {
+        // 満ちるのは、初めに当たる所。輪は、縮み始める縁だけ
+        v.fill.set(ring ? ringPairs(ring, z.pose) : pairs, 0, clamp(z.t / Math.max(1, z.hit - b.data.rules.just.ticks), 0.02, 1))
+        v.fill.mesh.material.color.copy(tone)
+        v.fill.mesh.material.opacity = z.aimed ? fill1 : fill0
+        v.fill.mesh.visible = true
       }
+      // 縁の色で、だれの技かを分ける。自分の範囲は自分の色、相手の範囲は赤で、よける時に白く光る
+      const white = !ours && z.t >= press && z.t <= z.hit + (late === Infinity ? 0 : late)
+      const rim = white ? c.text : ours ? c.ally : tone
+      v.edge.set(rest)
+      v.edge.line.material.color.copy(rim)
+      v.edge.line.visible = true
+      if (ring) v.front.set(now?.type === 'ring' ? ringPairs(now, z.pose) : ringFrame(ring, z.pose, z.t / z.hit))
+      else if (now?.type === 'line' && z.m.grow) v.front.set(join(shapeParts({ ...now, inner: Math.max(now.inner, now.outer - 7) }, z.pose)))
+      v.front.mesh.visible = ring !== null || (now !== null && z.m.grow !== undefined)
+      v.front.mesh.material.color.copy(now ? c.text : rim)
+      v.front.mesh.material.opacity = ours && !now ? 0.6 : 0.9
     })
   }
 }
 
+type Ring = Extract<Shape, { type: 'ring' }>
+
+/** 動いていく当たりの、いまの所から先 */
+function ahead(m: Move, whole: Shape, now: Shape): Shape {
+  if (now.type === 'line' && whole.type === 'line' && m.path === 'roll') return { ...whole, inner: now.inner }
+  return now.type === 'ring' ? now : whole
+}
+
+/** 構えている間の輪。切れ目の両わきを太く示し、くの字が真ん中へ寄って、縮む向きを教える */
+function ringFrame(s: Ring, p: Pose, q: number): Pairs {
+  const half = Math.PI - (s.open * Math.PI) / 180
+  const r = s.radius + s.thick / 2
+  const ends = [-1, 1].map((k): Pairs => {
+    const a = p.facing + k * half
+    const [c, n] = [Math.cos(a), Math.sin(a)]
+    return [0, r].map((d) => [p.aimX + c * d - n * 1.3, p.aimZ + n * d + c * 1.3, p.aimX + c * d + n * 1.3, p.aimZ + n * d - c * 1.3])
+  })
+  const d = s.radius - s.thick - 8 - (s.radius * 0.4) * ((q * 3) % 1)
+  const marks = [-2, -1, 0, 1, 2].map((i) => {
+    const a = p.facing + (i / 2.5) * half
+    return chevron(p.aimX + Math.cos(a) * d, p.aimZ + Math.sin(a) * d, a + Math.PI, 7, 3)
+  })
+  return join([...ends, ...marks])
+}
+
 /** 縮んでいく輪の、いまの所だけ */
-function ringPairs(s: Extract<Shape, { type: 'ring' }>, p: Pose): ReturnType<typeof join> {
+function ringPairs(s: Ring, p: Pose): Pairs {
   const half = 180 - s.open
   const arc: Shape = { type: 'arc', inner: Math.max(0, s.radius - s.thick / 2), outer: s.radius + s.thick / 2, halfAngle: half }
   return join(shapeParts(arc, { ...p, x: p.aimX, z: p.aimZ, radius: 0 }))

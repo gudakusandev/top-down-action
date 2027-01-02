@@ -1,24 +1,24 @@
 {
   "swat": {
-    "name": "大なぎ", "kind": "normal", "cost": 9, "power": 9,
-    "windup": 12, "active": 4, "recovery": 21, "aimLock": 4,
+    "name": "大なぎ", "kind": "normal", "cost": 9, "power": 11,
+    "windup": 12, "active": 4, "recovery": 18, "aimLock": 4,
     "shape": { "type": "arc", "inner": 0, "outer": 58, "halfAngle": 85 },
     "stun": 15, "knock": 22, "hitstop": 6, "moveScale": 0.35
   },
   "fissure": {
-    "name": "地割り", "kind": "normal", "cost": 10, "power": 9,
-    "windup": 19, "active": 4, "recovery": 27, "aimLock": 7,
+    "name": "地割り", "kind": "normal", "cost": 10, "power": 8,
+    "windup": 19, "active": 4, "recovery": 22, "aimLock": 7,
     "shape": { "type": "line", "inner": 0, "outer": 127, "halfWidth": 16 },
     "stun": 14, "knock": 16, "hitstop": 5, "moveScale": 0.1
   },
   "boulder": {
-    "name": "岩投げ", "kind": "normal", "cost": 16, "power": 10,
-    "windup": 24, "active": 1, "recovery": 40, "aimLock": 6,
+    "name": "岩投げ", "kind": "normal", "cost": 24, "power": 10,
+    "windup": 24, "active": 1, "recovery": 33, "aimLock": 6,
     "shape": { "type": "shot", "speed": 195, "radius": 11, "range": 170 },
     "stun": 12, "knock": 6, "hitstop": 5, "moveScale": 0.3
   },
   "press": {
-    "name": "のしかかり", "kind": "big", "cost": 48, "power": 90,
+    "name": "のしかかり", "kind": "big", "cost": 48, "power": 88,
     "windup": 49, "active": 5, "recovery": 48, "aimLock": 22,
     "dash": { "max": 84, "stopGap": 2 },
     "shape": { "type": "circle", "at": "self", "range": 20, "radius": 62 },
@@ -27,11 +27,11 @@
   "quake": {
     "name": "地ひびき", "kind": "big", "unique": true, "cost": 48, "power": 82,
     "windup": 46, "active": 5, "recovery": 44, "aimLock": 20,
-    "shape": { "type": "circle", "at": "self", "range": 50, "radius": 94 },
+    "shape": { "type": "circle", "at": "self", "range": 50, "radius": 102 },
     "stun": 30, "knock": 110, "hitstop": 12, "moveScale": 0.15
   },
   "rootpull": {
-    "name": "根がらみ", "kind": "big", "unique": true, "cost": 48, "power": 60,
+    "name": "根がらみ", "kind": "big", "unique": true, "cost": 48, "power": 71,
     "windup": 50, "active": 5, "recovery": 28, "aimLock": 24,
     "shape": { "type": "arc", "inner": 46, "outer": 74, "halfAngle": 180 },
     "stun": 30, "knock": 0, "pull": 160, "hold": 60, "hitstop": 12, "moveScale": 0.15
@@ -57,35 +57,35 @@
     "stun": 12, "knock": 58, "hitstop": 4, "moveScale": 0.35
   },
   "whip": {
-    "name": "つるのムチ", "kind": "normal", "cost": 12, "power": 8,
-    "windup": 14, "active": 4, "recovery": 22, "aimLock": 4,
+    "name": "つるのムチ", "kind": "normal", "cost": 18, "power": 10,
+    "windup": 14, "active": 4, "recovery": 28, "aimLock": 4,
     "shape": { "type": "arc", "inner": 22, "outer": 112, "halfAngle": 24 },
     "stun": 12, "knock": 14, "hitstop": 4, "moveScale": 0.3
   },
   "seeds": {
-    "name": "種まき", "kind": "normal", "cost": 14, "power": 4,
+    "name": "種まき", "kind": "normal", "cost": 18, "power": 3.2,
     "windup": 13, "active": 1, "recovery": 18, "aimLock": 3,
     "shape": { "type": "shot", "speed": 250, "radius": 4, "range": 170, "count": 3, "fan": 9 },
     "stun": 8, "knock": 6, "hitstop": 2, "moveScale": 0.35
   },
   "rootrun": {
-    "name": "根走り", "kind": "big", "cost": 45, "power": 50,
+    "name": "根走り", "kind": "big", "cost": 45, "power": 46,
     "windup": 36, "active": 16, "recovery": 32, "aimLock": 14,
     "grow": "out",
     "shape": { "type": "line", "inner": 0, "outer": 170, "halfWidth": 10 },
     "stun": 28, "knock": 24, "hitstop": 10, "moveScale": 0.2
   },
   "hedge": {
-    "name": "いばら垣", "kind": "big", "unique": true, "cost": 46, "power": 50,
+    "name": "いばら垣", "kind": "big", "unique": true, "cost": 46, "power": 58,
     "windup": 40, "active": 5, "recovery": 30, "aimLock": 16,
-    "shape": { "type": "bar", "at": "target", "minRange": 20, "range": 106, "halfLength": 40, "halfWidth": 12 },
+    "shape": { "type": "bar", "at": "target", "minRange": 20, "range": 106, "halfLength": 40, "halfWidth": 15 },
     "stun": 28, "knock": 46, "hitstop": 10, "moveScale": 0.2,
     "leave": "thorns"
   },
   "sprout": {
-    "name": "一斉の芽", "kind": "big", "unique": true, "cost": 45, "power": 46,
-    "windup": 24, "active": 5, "recovery": 30, "aimLock": 8, "delay": 36,
-    "shape": { "type": "cluster", "at": "target", "minRange": 20, "range": 106, "radius": 18, "spots": [[0, 0], [44, 44], [44, -44], [-44, 44], [-44, -44]] },
+    "name": "一斉の芽", "kind": "big", "unique": true, "cost": 45, "power": 54,
+    "windup": 24, "active": 5, "recovery": 30, "aimLock": 8, "delay": 28,
+    "shape": { "type": "cluster", "at": "target", "minRange": 20, "range": 106, "radius": 20, "spots": [[0, 0], [44, 44], [44, -44], [-44, 44], [-44, -44]] },
     "stun": 28, "knock": 10, "hitstop": 8, "moveScale": 0.3
   },
   "hook": {
@@ -143,8 +143,8 @@
     "stun": 24, "knock": 30, "hitstop": 7, "moveScale": 0.2
   },
   "uppercut": {
-    "name": "突き上げ", "kind": "big", "unique": true, "cost": 42, "power": 37,
-    "windup": 30, "active": 4, "recovery": 34, "aimLock": 11,
+    "name": "突き上げ", "kind": "big", "unique": true, "cost": 42, "power": 39,
+    "windup": 26, "active": 4, "recovery": 34, "aimLock": 11,
     "dash": { "max": 60, "stopGap": 2 },
     "shape": { "type": "line", "inner": 0, "outer": 30, "halfWidth": 9 },
     "stun": 26, "knock": 170, "hitstop": 9, "moveScale": 0.2
@@ -187,7 +187,7 @@
     "name": "光の矢", "kind": "normal", "cost": 15, "power": 10,
     "windup": 13, "active": 1, "recovery": 17, "aimLock": 3,
     "shape": { "type": "shot", "speed": 380, "radius": 4, "range": 205 },
-    "stun": 10, "knock": 16, "hitstop": 3, "moveScale": 0.35
+    "stun": 10, "knock": 6, "hitstop": 3, "moveScale": 0.35
   },
   "pillar": {
     "name": "光の柱", "kind": "big", "cost": 45, "power": 52,

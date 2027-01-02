@@ -97,8 +97,9 @@ export function live(m: Move, shape: Shape, p: number, radius: number): Shape {
 /** その場所が、描いた範囲の全体からどれだけ離れているか。輪は、切れ目の側を除いて、中がすべて危ない */
 export function distToWhole(shape: Shape, pose: Pose, x: number, z: number): number {
   if (shape.type !== 'ring') return distToShape(shape, pose, x, z)
-  const arc: Shape = { type: 'arc', inner: 0, outer: shape.radius + shape.thick / 2, halfAngle: 180 - shape.open }
-  return distToShape(arc, { ...pose, x: pose.aimX, z: pose.aimZ, radius: 0 }, x, z)
+  // 輪の端は、太さの半分だけ丸く張り出している
+  const arc: Shape = { type: 'arc', inner: 0, outer: shape.radius, halfAngle: 180 - shape.open }
+  return Math.max(0, distToShape(arc, { ...pose, x: pose.aimX, z: pose.aimZ, radius: 0 }, x, z) - shape.thick / 2)
 }
 
 /** 当たる所が、当たる間に動いていく技か */

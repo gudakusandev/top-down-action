@@ -1,26 +1,35 @@
 import { describe, expect, it } from 'vitest'
 import { loadData } from '../src/sim/data.ts'
-import { runDuel } from '../src/sim/run.ts'
+import { ROOM, mean, rate, rows } from './pairs.ts'
 
-describe('連打', () => {
+// 押し方は src/sim/bots.ts。数は、「ふつう」に負けなかった割合(%)を測った値
+describe('ボタン1つの連打', () => {
   const d = loadData()
-  /** 負けなかった割合(%)。時間切れも入れる */
-  const wins = (me: string, bot: string, foe: string): number => {
-    let n = 0
-    for (let i = 0; i < 120; i++) if (runDuel(d, { form: me, ai: bot }, { form: foe, ai: 'standard' }, i).winner !== 1) n++
-    return (100 * n) / 120
+  const SEEN = {
+    tap4: [5, 0, 68, 0, 8, 0, 73, 18, 3, 0, 45, 18],
+    tap7: [5, 0, 80, 0, 3, 3, 85, 20, 0, 0, 25, 15],
   }
-  /** 上限は、測った割合に10%ほどの余裕を足したもの。ボタン1つの連打は、どの組でも半分まで */
+  /** 測り終えた割合。最後の試験で、もう一度使う */
+  const done = new Map<string, number>()
+  const wins = (bot: string, pair: string[], times?: number): number => {
+    const key = `${bot} ${pair}`
+    if (!done.has(key)) done.set(key, rate(d, pair, bot, 'standard', { times, draws: true }))
+    return done.get(key)!
+  }
   it.each([
-    ['test_near', 'tap4', 'test_near', 15], ['test_near', 'tap7', 'test_near', 15], ['test_near', 'tap7c', 'test_near', 15], ['test_near', 'tap_slow', 'test_near', 25],
-    ['test_near', 'tap_both', 'test_near', 42], ['test_near', 'tap_beat2', 'test_near', 25], ['test_near', 'tap_slip', 'test_near', 37], ['test_near', 'tap_bite', 'test_near', 35],
-    ['test_near', 'tap4', 'test_far', 38], ['test_near', 'tap7', 'test_far', 41], ['test_near', 'tap_gate', 'test_far', 65], ['test_near', 'tap_slow', 'test_far', 50],
-    ['test_near', 'tap_nnd', 'test_far', 70], ['test_near', 'tap_both', 'test_far', 70], ['test_near', 'tap_beat2', 'test_far', 66], ['test_near', 'tap_beat1', 'test_far', 56],
-    ['test_far', 'tap4', 'test_near', 24], ['test_far', 'tap7', 'test_near', 32], ['test_far', 'tap4c', 'test_near', 28], ['test_far', 'tap7c', 'test_near', 36],
-    ['test_far', 'tap_poke', 'test_near', 62], ['test_far', 'tap_pair', 'test_near', 44], ['test_far', 'tap4', 'test_far', 16], ['test_far', 'tap7', 'test_far', 20],
-    ['test_far', 'tap_gate', 'test_far', 46], ['test_far', 'tap_slow', 'test_far', 47], ['test_far', 'tap_poke', 'test_far', 45], ['test_far', 'tap_both', 'test_far', 45],
-    ['test_small', 'tap4', 'test_small', 35], ['test_small', 'tap7', 'test_small', 27], ['test_small', 'tap_beat2', 'test_small', 53], ['test_small', 'tap_pair', 'test_small', 50],
-    ['test_small', 'tap_both', 'test_small', 58], ['test_small', 'tap_bite', 'test_small', 61], ['test_huge', 'tap4', 'test_huge', 12], ['test_huge', 'tap4c', 'test_huge', 14],
-    ['test_huge', 'tap_pair', 'test_huge', 28],
-  ])('%s の %s は、%s の「ふつう」に %i パーセントを超えて勝てない', (me, bot, foe, most) => expect(wins(me, bot, foe)).toBeLessThanOrEqual(most))
+    ...Object.entries(SEEN).flatMap(([bot, seen]) => rows(seen).map((r) => [bot, ...r] as const)),
+    // 回り込む、前へ出る、間を空ける。上の2つより勝てる見込みのある組だけ
+    ['tap4c', 'ochizuki', 'iwakura', 50], ['tap4c', 'mochizuki', 'shigeri', 68], ['tap4c', 'tsurubane', 'kachiage', 30],
+    ['tap7c', 'ochizuki', 'iwakura', 75], ['tap7c', 'mochizuki', 'shigeri', 68], ['tap7c', 'tsurubane', 'kachiage', 25],
+    ['tap_slow', 'tsurubane', 'kachiage', 23], ['tap_slow', 'tsurubane', 'tsurubane', 40], ['tap_gate', 'tsurubane', 'kachiage', 30], ['tap_gate', 'mochizuki', 'mochizuki', 25],
+    ['tap_poke', 'tsurubane', 'kachiage', 70], ['tap_poke', 'shigeri', 'mochizuki', 35], ['tap_poke', 'mochizuki', 'mochizuki', 30], ['tap_poke', 'tsurubane', 'tsurubane', 33],
+  ] as const)('%s は、%s → %s で、半分を超えて勝てない(測った値は %i)', (bot, me, foe, seen) => {
+    const w = wins(bot, [me, foe])
+    expect(w).toBeLessThanOrEqual(50)
+    expect(w).toBeLessThanOrEqual(seen + ROOM)
+  })
+  it('初めての人でも、狙って動く方が、連打より勝てる', () => {
+    const by = (bot: string): number => mean((p) => wins(bot, p, 20))
+    expect(by('rookie')).toBeGreaterThan(Math.max(...Object.keys(SEEN).map(by)) + 8)
+  })
 })

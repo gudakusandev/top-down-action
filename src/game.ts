@@ -40,6 +40,8 @@ export class Game {
   private last = 0
   private endTimer = 0
   private seed = 1
+  /** 見分けの試験で、いま戦っている2体 */
+  private pair: [string, string] | null = null
 
   constructor() {
     this.paint()
@@ -49,7 +51,9 @@ export class Game {
     this.menu.onCommand = (c) => {
       this.sfx.unlock()
       this.sfx.ui()
-      if (c === 'start' || c === 'restart') this.start()
+      if (c === 'start') { this.pair = null; this.start() }
+      // 試験の途中で「はじめから」なら、同じ2体でやり直す
+      if (c === 'restart') this.start()
       if (c === 'swap') { const m = this.menu.choice; [m.self, m.foe] = [m.foe, m.self]; this.menu.save(); this.start() }
       if (c === 'resume') this.play()
       if (c === 'menu') this.toMenu()
@@ -73,7 +77,7 @@ export class Game {
     const p = PALETTE
     const s = this.stage.root.style
     const rgb = (hex: string): string => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(' ')
-    for (const [k, v] of Object.entries({ ink: p.ground[0], panel: p.ground[1], button: p.ground[3], line: p.ground[5], text: p.text, ally: p.ally, enemy: p.enemy, danger: p.danger, 'ink-rgb': rgb(p.ground[0]), 'panel-rgb': rgb(p.ground[1]), 'text-rgb': rgb(p.text) })) s.setProperty(`--${k}`, v)
+    for (const [k, v] of Object.entries({ ink: p.ground[0], panel: p.ground[1], button: p.ground[3], line: p.ground[5], text: p.text, soft: p.species.stone[3], ally: p.ally, enemy: p.enemy, danger: p.danger, 'ink-rgb': rgb(p.ground[0]), 'panel-rgb': rgb(p.ground[1]), 'text-rgb': rgb(p.text) })) s.setProperty(`--${k}`, v)
   }
 
   private show(playing: boolean): void {
@@ -82,10 +86,12 @@ export class Game {
     for (const id of ['hud', 'pad', 'pause']) el(id).hidden = !playing
   }
 
-  load(b: Battle): void {
+  /** bare: 見分けの試験。型の名前と色と飾りを隠す */
+  load(b: Battle, bare = false): void {
     this.battle = b
+    this.view.bare = bare
     this.view.reset(b, MINE)
-    this.hud.reset()
+    this.hud.reset(bare)
     this.acc = 0
   }
 
@@ -117,10 +123,12 @@ export class Game {
     const d = this.data
     this.seed = (Date.now() % 1e6) + 1
     this.crews = [this.crew(1 - MINE, c.level)]
+    const { trial } = this.menu
+    const [self, foe] = trial ? this.pair ??= this.menu.draw() : [c.self, c.foe]
     // 相手が出す順は、始めるたびに決める。選ぶ画面では分からない
-    this.load(c.mode === 'duel' ? duel(d, c.self, c.foe)
+    this.load(c.mode === 'duel' ? duel(d, self, foe)
       : c.mode === 'team' ? teamBattle(d, c.team, shuffled(c.foes, makeRng(this.seed)))
-        : swarmBattle(d, c.team, d.rules.swarm.packs[c.pack].team))
+        : swarmBattle(d, c.team, d.rules.swarm.packs[c.pack].team), trial)
     this.endTimer = 0
     this.play()
   }
@@ -159,24 +167,36 @@ export class Game {
   private sound(e: SimEvent): void {
     const b = this.battle
     const me = b.lead(MINE)
-    const pan = (id: number): number => (id === me.id ? 0 : (b.units[id].x - me.x) / 260)
+    const at = (x: number): number => (x - me.x) / 260
+    const pan = (id: number): number => (id === me.id ? 0 : at(b.units[id].x))
     switch (e.type) {
       case 'moveStart': {
         const m = b.move(e.moveId)
-        if (m.kind === 'big') this.sfx.charge(pan(e.unit), m.windup / 60, m.aimLock / 60)
+        if (m.kind === 'big') this.sfx.charge(pan(e.unit), m)
         else if (m.shape.type !== 'shot') this.sfx.swing(pan(e.unit))
         break
       }
       case 'active': {
         const m = b.move(e.moveId)
-        if (m.kind === 'big') this.sfx.release(pan(e.unit))
+        if (m.kind === 'big') this.sfx.release(pan(e.unit), m)
         else if (m.shape.type === 'shot') this.sfx.shoot(pan(e.unit))
         break
       }
+      case 'blow': {
+        if (b.blows.find((w) => w.id === e.id)?.echo) this.sfx.echo(at(e.x))
+        else this.sfx.burst(at(e.x), b.move(e.moveId))
+        break
+      }
       case 'hit': this.sfx.hit(pan(e.to), b.move(e.moveId).kind === 'big'); break
+      case 'brace': this.sfx.brace(pan(e.unit)); break
+      case 'hold': this.sfx.hold(pan(e.unit)); break
+      case 'place': this.sfx.place(at(e.x), b.data.things[e.kind]); break
+      case 'break': this.sfx.crumble(at(e.x), b.data.things[e.kind]); break
+      case 'shoot': this.sfx.petal(at(e.x)); break
+      case 'block': this.sfx.block(at(e.x)); break
       case 'dodge': this.sfx.dodge(pan(e.unit)); break
       case 'evade': if (e.just) this.sfx.just(pan(e.unit)); else this.sfx.evade(pan(e.unit)); break
-      case 'denied': if (e.unit === me.id) this.sfx.denied(); break
+      case 'denied': if (e.unit === me.id) { if (e.reason === 'held') this.sfx.tied(); else this.sfx.denied() } break
       case 'band': if (e.unit === me.id) this.sfx.band(); break
       case 'lock': if (e.unit === me.id) this.sfx.lock(); break
       case 'enter': this.sfx.enter(pan(e.unit), b.form(b.units[e.unit]).radius / 14); break
@@ -203,7 +223,7 @@ export class Game {
       if (n > 6) this.acc = 0
       if (this.battle.over) {
         this.endTimer += dt
-        if (this.state === 'play' && this.endTimer > 1.3) { this.state = 'over'; this.show(false); this.menu.result(this.battle, MINE) }
+        if (this.state === 'play' && this.endTimer > 1.3) { this.state = 'over'; this.show(false); this.menu.result(this.battle, MINE, this.view.bare) }
         if (this.state === 'menu' && this.endTimer > 2) this.demo()
       }
     }

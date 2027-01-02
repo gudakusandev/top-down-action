@@ -18,6 +18,17 @@ export function arcPairs(cx: number, cz: number, r0: number, r1: number, from: n
   return out
 }
 
+/** くの字。a の向きを指す。size: 先から端までの長さ / thick: 太さ */
+export function chevron(x: number, z: number, a: number, size: number, thick: number): Pairs {
+  const c = Math.cos(a)
+  const s = Math.sin(a)
+  return [-1, 0, 1].map((k) => {
+    const f = size * (0.5 - Math.abs(k))
+    const [px, pz] = [x + c * f - s * k * size, z + s * f + c * k * size]
+    return [px - c * thick, pz - s * thick, px, pz]
+  })
+}
+
 const TAU = Math.PI * 2
 const rad = (deg: number): number => (deg * Math.PI) / 180
 

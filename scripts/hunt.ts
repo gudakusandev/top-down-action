@@ -1,4 +1,6 @@
-// 相手を見ない連打のうち、どれだけ勝てるものがあるかを探す。使い方: npm run hunt -- [1組あたりの秒数] [--ai=standard]
+// 相手を見ない連打のうち、どれだけ勝てるものがあるかを探す。
+// 使い方: npm run hunt -- [1組あたりの秒数] [--ai=standard] [--pairs=kachiage:kachiage,mochizuki:shigeri]
+// 組は「連打する型:相手の型」。型は data/forms.json の名前
 // 押す順番・速さ・歩く向き・押し始める距離をでたらめに作り、勝てたものを少しずつ変えて伸ばし、上位を新しい500回で測り直す
 import { spawn } from 'node:child_process'
 import { loadData } from '../src/sim/data.ts'
@@ -11,22 +13,23 @@ const option = (k: string): string | undefined => args.find((v) => v.startsWith(
 const seconds = Number(args.find((v) => /^\d+$/.test(v)) ?? 200)
 const ai = option('ai') ?? 'standard'
 const pair = option('pair')
-const FORMS: Record<string, string> = { n: 'test_near', f: 'test_far', s: 'test_small', h: 'test_huge' }
-/** 費用が同じ組。ほかの組は --pair=sn のように1つずつ */
-const PAIRS = ['nn', 'nf', 'fn', 'ff', 'ss', 'hh']
+/** 大きさと得意な距離が偏らない6つの型の、同じ型どうし。型の相性が混ざらず、連打そのものの強さが出る */
+const PAIRS = ['iwakura', 'ochizuki', 'shigeri', 'mochizuki', 'kachiage', 'tsurubane'].map((id) => `${id}:${id}`)
 
 interface Style { keys: string; hz: number; angle: number; from?: number }
 interface Trial { s: Style; w: number; n: number }
 
 function hunt(pair: string): void {
   const data = loadData()
-  const rng = makeRng(pair.charCodeAt(0) * 31 + pair.charCodeAt(1))
+  const [mine, theirs] = pair.split(':')
+  for (const id of [mine, theirs]) if (!data.forms[id]) throw new Error(`型 ${id} がない。組は --pairs=iwakura:ochizuki のように書く`)
+  const rng = makeRng([...pair].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1_000_003, 0))
   const among = (a: string): string => a[Math.floor(rng() * a.length)]
   let seed = 1_000_000
   const run = (t: Trial, n: number): Trial => {
     BOTS.hunt = (_, s) => new Tapper(s, t.s)
-    const me = { form: FORMS[pair[0]], ai: 'hunt' }
-    const foe = { form: FORMS[pair[1]], ai }
+    const me = { form: mine, ai: 'hunt' }
+    const foe = { form: theirs, ai }
     for (let i = 0; i < n; i++, seed++) {
       const r = i % 2 ? runDuel(data, foe, me, seed) : runDuel(data, me, foe, seed)
       if (r.winner === i % 2) t.w++
@@ -89,8 +92,7 @@ function hunt(pair: string): void {
   }
   pool.sort((a, b) => score(b) - score(a))
   const top = pool.slice(0, 12).map((t) => run({ s: t.s, w: 0, n: 0 }, 500)).sort((a, b) => b.w - a.w).slice(0, 5)
-  const name = (f: string): string => data.forms[FORMS[f]].name
-  console.log([`\n### ${name(pair[0])}(連打) → ${name(pair[1])}(${ai})  ${tried}通り`, ...top.map(({ s, w }) => `- ${Math.round(w / 5)}% ${s.keys} 1秒に${s.hz}回 ${s.angle}度${s.from ? ` 距離${s.from}から` : ''}`)].join('\n'))
+  console.log([`\n### ${data.forms[mine].name}(連打) → ${data.forms[theirs].name}(${ai})  ${tried}通り`, ...top.map(({ s, w }) => `- ${Math.round(w / 5)}% ${s.keys} 1秒に${s.hz}回 ${s.angle}度${s.from ? ` 距離${s.from}から` : ''}`)].join('\n'))
 }
 
 if (pair) hunt(pair)

@@ -1,9 +1,10 @@
-import type { AiProfile, Form, GameData, Input, Move, Pose, Shape, Unit } from './types.ts'
+import type { Band, AiProfile, Form, GameData, Input, Move, Pose, Shape, Unit } from './types.ts'
 import type { Battle } from './battle.ts'
 import { type Seen, Sight } from './sight.ts'
 import type { Brain, Order } from './squad.ts'
-import { fullPower, gapRange, lateTicks, longestReach, plainBand } from './data.ts'
+import { fullPower, gapRange, lateTicks, longestReach, nextBand, plainBand } from './data.ts'
 import { angleDiff, clamp, makeRng } from './math.ts'
+import { BANDS } from './types.ts'
 import { atTarget, contact, distToWhole, farther } from './shapes.ts'
 
 /**
@@ -264,6 +265,8 @@ export class Ai implements Brain {
       const m = b.move(w.moveId)
       const friend = w.team === me.team
       if (w.ownerId === me.id || (friend && m.kind !== 'big') || w.shape.type === 'shot') continue
+      // 体の技と同じで、出てから反応の遅れの分だけたつまでは気づかない
+      if (m.windup + w.t < late) continue
       const left = w.wait - w.t
       if (left > -w.active) out.push({ m, shape: w.shape, pose: w.pose, left, active: w.active, friend, key: `m${w.serial}`, owner: b.units[w.ownerId] })
     }
@@ -306,7 +309,9 @@ export class Ai implements Brain {
       const extra = m.kind === 'big' ? this.profile.wary + this.profile.habit * (this.bigs.filter((w) => w.id === o.id).length - 1) + (this.deadly(b, me, o, m) ? DEADLY : 0) + (b.move(b.currentMoves(me).normal).windup > SLOW ? HELPLESS : 0) : 0
       if (!(v.friend ? this.judge(`a${v.key}`, 0, this.profile.mind) : this.judge(v.key, extra))) continue
       const hit = contact(m, v.shape, v.active, v.pose, me.x, me.z, r)
-      const left = v.left + (hit === Infinity ? 0 : hit)
+      let left = v.left + (hit === Infinity ? 0 : hit)
+      // 何度も当たる技は、次に当たる時までの残りを見る
+      if (m.times) while (left < 0 && left + v.active / m.times < v.left + v.active) left += v.active / m.times
       if (v.left + v.active <= 0 || (hit !== Infinity && left < -v.active / (m.times ?? 1))) continue
       if (left < soon) soon = left
       if (v.shape.type === 'ring') round = Math.min(round, v.left)
@@ -367,20 +372,32 @@ export class Ai implements Brain {
   private exitDir(b: Battle, me: Unit, dist: (x: number, z: number) => number, r: number, behind: Unit | null = null, jump = 0): { x: number; z: number; need: number } {
     const walls = b.things.filter((w) => b.bars(w, me))
     const shut = (x: number, z: number): boolean => walls.some((w) => b.toThing(w, x, z) < r && b.toThing(w, x, z) < b.toThing(w, me.x, me.z))
+    // もう外に居るなら、動かない
+    if (jump === 0 && dist(me.x, me.z) > r + 2) return { x: 0, z: 0, need: 0 }
     let best = { x: 0, z: 0, need: 999 }
+    let time = 999
+    let flow = 0
     const lim = b.data.rules.arenaRadius - r
+    // 画面の向きではなく、相手の居る方角を基準に見る。後ずさりは遅いので、その分は遠いとみなす。同じ早さなら、いま動いている向き、次に横の向き
+    const foe = b.target(me)
+    const base = (foe ? Math.atan2(foe.z - me.z, foe.x - me.x) : me.facing) + (this.strafeDir * Math.PI) / 2
     for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2
+      const a = base + ((i % 2 ? 1 : -1) * Math.ceil(i / 2) * this.strafeDir * Math.PI) / 6
       const x = Math.cos(a)
       const z = Math.sin(a)
       if (behind && x * (behind.x - me.x) + z * (behind.z - me.z) > 0) continue
       if (jump > 0 && walls.length && shut(me.x + x * jump, me.z + z * jump)) continue
+      const slow = jump === 0 && foe ? 1 - (1 - b.data.rules.backpedal) * Math.max(0, -Math.cos(a - Math.atan2(foe.z - me.z, foe.x - me.x))) : 1
       for (let s = 0; s <= REACH_OUT; s += 6) {
-        const px = me.x + x * s
-        const pz = me.z + z * s
-        if (Math.hypot(px, pz) > lim || (jump === 0 && walls.length && shut(px, pz))) break
+        // 端に当たったら、端に沿って滑る
+        const over = Math.max(1, Math.hypot(me.x + x * s, me.z + z * s) / lim)
+        const px = (me.x + x * s) / over
+        const pz = (me.z + z * s) / over
+        if (jump === 0 && walls.length && shut(px, pz)) break
         if (dist(px, pz) > r + 2) {
-          if (s < best.need) best = { x, z, need: s }
+          const on = x * me.vx + z * me.vz
+          const c = s / slow
+          if (c < time - 1e-6 || (c < time + 1e-6 && on > flow + 1e-6)) { best = { x, z, need: s }; time = c; flow = on }
           break
         }
       }
@@ -388,20 +405,22 @@ export class Ai implements Brain {
     return best
   }
 
-  /** その距離で、技がどれくらい期待できるか(1秒あたり) */
-  private value(data: GameData, form: Form, gap: number, energy: number): number {
-    const slot = form.moves[plainBand(form, gap)]
-    let v = 0
-    const add = (id: string, weight: number): void => {
+  /** 距離ごとに、技がどれくらい期待できるか(1秒あたり)を答える関数を作る。from は今の帯で、渡せば帯の切り替わりの遊びも見込む */
+  private value(data: GameData, form: Form, energy: number, from?: Band): (gap: number) => number {
+    const rate = (id: string, weight: number): { m: Move; min: number; max: number; v: number } => {
       const m = data.moves[id]
-      const g = gapRange(m, form.radius, this.size)
-      if (gap < g.min || gap > g.max) return
       const cycle = (m.windup + (m.delay === undefined ? m.active : 1) + m.recovery) / 60
-      v += (weight * fullPower(data, m) * form.stats.power * hitRate(m, gap)) / cycle
+      return { m, ...gapRange(m, form.radius, this.size), v: (weight * fullPower(data, m) * form.stats.power) / cycle }
     }
-    add(slot.normal, 1)
-    if (slot.big && energy >= data.moves[slot.big].cost) add(slot.big, 0.5)
-    return v
+    const slots = BANDS.map((b) => {
+      const { normal, big } = form.moves[b]
+      return big && energy >= data.moves[big].cost ? [rate(normal, 1), rate(big, 0.5)] : [rate(normal, 1)]
+    })
+    return (gap) => {
+      let sum = 0
+      for (const o of slots[BANDS.indexOf(from ? nextBand(form, from, gap, data.rules.bandMargin) : plainBand(form, gap))]) if (gap >= o.min && gap <= o.max) sum += o.v * hitRate(o.m, gap)
+      return sum
+    }
   }
 
   private chooseGap(data: GameData, form: Form, me: Unit, foeForm: Form, foeEnergy: number, now: number, quiet: number): number {
@@ -409,12 +428,15 @@ export class Ai implements Brain {
     if (this.profile.spacing === 'edge') return reach - 12
     // しばらく誰にも当たっていなければ、危険を承知で当てやすい距離へ詰める
     const risk = this.profile.risk * clamp(1.6 - quiet / 300, 0.1, 1)
+    // 帯の端ちょうどに立っても、技は切り替わらない。切り替わる所まで入る
+    const own = this.value(data, form, me.energy, me.band)
+    const other = this.value(data, foeForm, foeEnergy)
     let best = now
     let top = -Infinity
     for (let g = 0; g <= reach - 6; g += 6) {
-      const mine = this.resting ? 0 : this.value(data, form, g, me.energy)
-      const theirs = this.value(data, foeForm, g, foeEnergy)
-      const home = !this.resting && plainBand(form, g) === form.best ? this.profile.home : 0
+      const mine = this.resting ? 0 : own(g)
+      const theirs = other(g)
+      const home = !this.resting && nextBand(form, me.band, g, data.rules.bandMargin) === form.best ? this.profile.home : 0
       const score = mine + home - (this.resting ? 1.5 : risk) * theirs - Math.abs(g - now) * 0.02
       if (score > top) { top = score; best = g }
     }
@@ -424,10 +446,11 @@ export class Ai implements Brain {
   /** 撃てない間は、詰めたい距離の少し外で、相手の技が届きにくい所に居る */
   private chooseWait(data: GameData, foeForm: Form, foeEnergy: number): number {
     if (this.profile.spacing === 'edge') return this.wantGap
+    const other = this.value(data, foeForm, foeEnergy)
     let best = this.wantGap
     let top = -Infinity
     for (let g = this.wantGap; g <= this.wantGap + 48; g += 6) {
-      const score = -this.profile.risk * this.value(data, foeForm, g, foeEnergy) - (g - this.wantGap) * 0.12
+      const score = -this.profile.risk * other(g) - (g - this.wantGap) * 0.12
       if (score > top) { top = score; best = g }
     }
     return best
@@ -613,8 +636,9 @@ export class Ai implements Brain {
     const slot = b.currentMoves(me)
     const r = b.form(me).radius
     // 詰めたい距離より遠く、ここで撃っても見合わないなら、足を止めずに進む
-    const here = this.value(b.data, b.form(me), gap, me.energy)
-    const goal = this.value(b.data, b.form(me), this.wantGap, me.energy)
+    const worth = this.value(b.data, b.form(me), me.energy)
+    const here = worth(gap)
+    const goal = worth(this.wantGap)
     const short = gap > this.wantGap + 16 || (gap > this.wantGap && me.band !== plainBand(b.form(me), this.wantGap))
     const closing = !this.back && short && here < goal * 0.45
     if (!closing) this.chaseFrom = -1
@@ -643,7 +667,9 @@ export class Ai implements Brain {
       const lock = Math.max(0, gap + away * (m.windup - m.aimLock))
       return lock <= g.max - slack && Math.abs(Math.max(lock, g.min) - then) < depth(m.shape) + b.form(foe).radius - 2
     }
-    if (allowBig && slot.big && !b.rooted(me, b.move(slot.big)) && (this.back || ex >= this.profile.bigEnergy) && this.lined(b, me, foe, b.move(slot.big))) {
+    // 弾を撃つ物を置く大技は、間に通れない物があれば置かない
+    const wasted = slot.big !== null && b.data.things[b.move(slot.big).leave ?? '']?.shoots !== undefined && this.shut(b, me, foe)
+    if (allowBig && slot.big && !wasted && !b.rooted(me, b.move(slot.big)) && (this.back || ex >= this.profile.bigEnergy) && this.lined(b, me, foe, b.move(slot.big))) {
       const m = b.move(slot.big)
       const m0 = old.moveId ? b.move(old.moveId) : null
       // 相手の隙、またはひるみ中なら狙い目
@@ -654,7 +680,8 @@ export class Ai implements Brain {
       // 範囲が固まってから歩いて外へ出られる相手には、外して隙をさらすだけなので出さない
       const caught = this.sway(me, foe) * m.aimLock < halfWidth(m) + f.radius
       const need = m.windup - m.aimLock
-      const sure = this.back && need < me.staggerGuard && inside(m, push) && caught && !this.slips(b, m, foe, gap)
+      // 当たる範囲のない技では、相手を止められない
+      const sure = this.back && m.shape.type !== 'none' && need < me.staggerGuard && inside(m, push) && caught && !this.slips(b, m, foe, gap)
       if (sure && me.energy >= m.cost && this.linger(b, me, need)) return
       // まとめて巻き込めるなら、積極的に出す
       const many = this.catches(b, me, foe, m)
