@@ -34,6 +34,8 @@ const PATIENCE = 60
 const ADVANCE = 40
 /** 届く技があっても撃たずに詰め続ける長さの上限(ティック)。逃げ続ける相手には、ここから撃つ */
 const CHASE = 30
+/** 居たい距離に詰められない間がこれだけ続いたら、まっすぐ追う(ティック) */
+const PURSUE = 120
 /** 相手が居ない間、中央からこれより離れていれば戻る */
 const HOME = 70
 /** 危険な範囲の外を、ここまで先まで探す。巨大な体でも外に届く長さ */
@@ -53,6 +55,7 @@ export class Ai implements Brain {
   private nextEscape = 0
   private strafeDir = 1
   private strafeUntil = 0
+  private nearAt = 0
   /** 背中を取ろうと回り始めた時刻 */
   private circleFrom = 0
   /** 撃たずに詰め始めた時刻。詰めていなければ-1 */
@@ -360,6 +363,9 @@ export class Ai implements Brain {
     const toward = clamp((gap - goal) / 14, -1, 1)
     // 飛ぶ技が届く距離を、まっすぐ歩いて詰めない
     let side = this.profile.strafe * this.strafeDir * (gap > 60 ? 1.2 : 1 - Math.abs(toward) * 0.5)
+    // 詰めたいのに離され続けたら、回り込むのをやめて、まっすぐ追う
+    if (gap <= goal + 16 || this.resting) this.nearAt = b.tick
+    if (b.tick - this.nearAt > PURSUE) side = 0
     if (orbit && gap < 70) side = this.strafeDir * 1.5
     // 端に追い込まれたら、中央側へ回り込む
     const edge = Math.hypot(me.x, me.z) / (b.data.rules.arenaRadius - b.form(me).radius)

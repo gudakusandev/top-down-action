@@ -106,9 +106,9 @@
     "stun": 30, "knock": 40, "hitstop": 12, "moveScale": 0.15
   },
   "fissure": {
-    "name": "地割り", "kind": "normal", "cost": 14, "power": 9,
+    "name": "地割り", "kind": "normal", "cost": 10, "power": 9,
     "windup": 19, "active": 4, "recovery": 27, "aimLock": 7,
-    "shape": { "type": "line", "inner": 0, "outer": 122, "halfWidth": 16 },
+    "shape": { "type": "line", "inner": 0, "outer": 127, "halfWidth": 16 },
     "stun": 14, "knock": 16, "hitstop": 5, "moveScale": 0.1
   },
   "press": {

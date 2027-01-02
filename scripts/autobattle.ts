@@ -71,6 +71,8 @@ async function mash(ai: string): Promise<void> {
   })
 }
 
+/** 編成の総当たりで、1つの上限と強さにつき戦わせる回数の目安。約1分で終わる */
+const FORMATION_MAX = 5_000
 /** 編成の総当たり。合計コストの上限まで詰めた編成だけ */
 async function formation(limit: number, ai: string): Promise<void> {
   const comps = fullTeams(data, limit)
@@ -79,7 +81,7 @@ async function formation(limit: number, ai: string): Promise<void> {
   const rng = makeRng(limit)
   const pairs: [number, number][] = []
   for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) pairs.push([i, j])
-  const keep = pairs.length * N > 40_000 ? 40_000 / (pairs.length * N) : 1
+  const keep = Math.min(1, FORMATION_MAX / (pairs.length * N))
   const used = pairs.filter(() => rng() < keep)
   const res = await battles(used.map(([i, j], k) => ({ a: { team: all[i].team, ai }, b: { team: all[j].team, ai }, n: N, seed: k * 1000 })))
   const rate = all.map(() => ({ w: 0, n: 0 }))

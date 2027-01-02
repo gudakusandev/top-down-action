@@ -12,8 +12,8 @@
     "risk": 0.7, "restBelow": 0.2, "spacing": "best", "strafe": 1.1, "dashIn": 0.1, "dashOut": 0.3
   },
   "strong": {
-    "idle": false, "reaction": 10, "dodgeSkill": 0.35, "interval": [2, 14], "normalEnergy": 0.45, "hold": 0.7, "bigEnergy": 0.5, "bigChance": 0.1, "counter": 0.75, "follow": 1, "vary": 1, "wary": 0.05, "habit": 0.3, "mind": 0.75,
-    "risk": 0.5, "restBelow": 0.15, "spacing": "best", "strafe": 1.3, "dashIn": 0, "dashOut": 0.7
+    "idle": false, "reaction": 10, "dodgeSkill": 0.45, "interval": [2, 14], "normalEnergy": 0.45, "hold": 0.7, "bigEnergy": 0.5, "bigChance": 0.1, "counter": 0.75, "follow": 1, "vary": 1, "wary": 0.05, "habit": 0.3, "mind": 0.75,
+    "risk": 0.7, "restBelow": 0.15, "spacing": "best", "strafe": 1.3, "dashIn": 0, "dashOut": 0.3
   },
   "camper": {
     "idle": false, "reaction": 15, "dodgeSkill": 0.55, "interval": [8, 26], "normalEnergy": 0.9, "hold": 0, "bigEnergy": 0.95, "bigChance": 1, "counter": 0, "follow": 0, "vary": 0, "wary": 0, "habit": 0, "mind": 0.6,

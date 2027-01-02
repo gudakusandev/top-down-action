@@ -52,10 +52,10 @@
     "size": "huge",
     "radius": 42,
     "cost": 45,
-    "stats": { "hp": 245, "speed": 92, "power": 1.0, "regen": 12, "turn": 1.5 },
+    "stats": { "hp": 225, "speed": 92, "power": 1.0, "regen": 12, "turn": 1.5 },
     "best": "near",
     "worst": "far",
-    "bands": { "near": 50, "mid": 112, "far": 160 },
+    "bands": { "near": 50, "mid": 117, "far": 160 },
     "moves": {
       "near": { "normal": "swat", "big": "quake" },
       "mid": { "normal": "fissure", "big": "press" },
