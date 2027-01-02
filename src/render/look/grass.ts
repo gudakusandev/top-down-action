@@ -138,7 +138,7 @@ const flower: Make = (k, head, { sub }) => {
 }
 
 const TRIM: Record<Species, Make> = { stone: horn, grass: crown, bug: wings, moon: flower }
-const REST: Pose = { style: 'rest', back: 0, out: 0, time: 0, yaw: 0, level: (_, y) => y }
+const REST: Pose = { style: 'rest', kind: 'normal', back: 0, out: 0, time: 0, yaw: 0, level: (_, y) => y }
 
 /** 草。中型。明るい丸い頭と、暗い葉の胴。頭の後ろに葉が3枚。両手はサブの色 */
 export function grassFigure(draft: Draft): Figure {

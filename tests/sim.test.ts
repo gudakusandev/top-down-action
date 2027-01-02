@@ -75,6 +75,30 @@ describe('気力', () => {
       expect(b.events.some((e) => e.type === 'denied')).toBe(!ok)
     }
   })
+  it('足りないまま出した通常技は、払えた分だけ弱く、相手を止めも押しもしない', () => {
+    const m = d.moves[d.forms.test_near.moves.near.normal]
+    /** energy だけ持って、すぐ前の相手へ1回出す */
+    const poke = (energy: number): { damage: number; stunned: boolean; moved: number; faint: boolean } => {
+      const b = duel(d, 'test_near', 'test_near')
+      place(b, 10)
+      b.units[0].energy = energy
+      const x = b.units[1].x
+      let out = { damage: 0, stunned: false, moved: 0, faint: false }
+      b.step([press({ normal: true })])
+      for (let t = 0; t < 40; t++) {
+        b.step([])
+        for (const e of b.events) if (e.type === 'hit') out = { ...out, damage: e.damage, faint: e.faint }
+        out.stunned ||= b.units[1].action.type === 'stun'
+      }
+      return { ...out, moved: Math.abs(b.units[1].x - x) }
+    }
+    const [full, half, none] = [poke(m.cost), poke(m.cost / 2), poke(0)]
+    expect(full).toMatchObject({ stunned: true, faint: false })
+    expect(full.moved).toBeGreaterThan(1)
+    for (const p of [half, none]) expect(p).toMatchObject({ stunned: false, faint: true, moved: 0 })
+    expect(half.damage).toBeLessThan(full.damage * 0.55)
+    expect(none.damage / full.damage).toBeCloseTo(d.rules.energy.faint, 1)
+  })
   it('多いほど威力が上がる', () => {
     const b = duel(d, 'test_near', 'test_far')
     expect(b.energyMult(100)).toBeGreaterThan(b.energyMult(30))

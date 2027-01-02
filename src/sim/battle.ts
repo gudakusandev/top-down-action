@@ -602,7 +602,7 @@ export class Battle {
   private release(u: Unit, a: Acting, m: Move): void {
     a.dashLeft = 0
     if (this.over) return
-    this.events.push({ type: 'active', unit: u.id, moveId: a.moveId })
+    this.events.push({ type: 'active', unit: u.id, moveId: a.moveId, faint: this.faint.has(a.serial) })
     const { shape, pose } = this.strike(u)
     const blow = { ownerId: u.id, team: u.team, moveId: a.moveId, active: m.active, t: 0, hit: [], serial: a.serial }
     if (shape.type === 'shot') this.fire(u.id, u.team, a.moveId, a.mult, shape, pose, a.serial)
@@ -636,6 +636,9 @@ export class Battle {
     this.things.push({ id, kind, ownerId: u.id, team: u.team, serial, x, z, angle, t: 0, life: alone ? Math.min(p.life, this.data.rules.leftover) : p.life, hp: p.hp ?? 1, mult, wait: 0, prey: prey.map((o) => o.id), fading: alone })
     this.events.push({ type: 'place', id, kind, x, z })
   }
+
+  /** 気力が足りないまま出した技か。弱々しく見せるのに使う */
+  isFaint(serial: number): boolean { return this.faint.has(serial) }
 
   private stepBlows(): void {
     for (const w of this.blows) {
@@ -1050,7 +1053,7 @@ export class Battle {
     }
     if (braced) this.events.push({ type: 'brace', unit: to.id })
     this.hits.push({ tick: this.tick, from: from.id, to: to.id, moveId, damage })
-    this.events.push({ type: 'hit', from: from.id, to: to.id, moveId, damage, x: to.x - dx * this.form(to).radius, z: to.z - dz * this.form(to).radius, ko })
+    this.events.push({ type: 'hit', from: from.id, to: to.id, moveId, damage, x: to.x - dx * this.form(to).radius, z: to.z - dz * this.form(to).radius, ko, faint: this.faint.has(serial) })
   }
 
   /**

@@ -413,8 +413,8 @@ export interface Shot {
 
 export type SimEvent =
   | { type: 'moveStart'; unit: number; moveId: string }
-  | { type: 'active'; unit: number; moveId: string }
-  | { type: 'hit'; from: number; to: number; moveId: string; damage: number; x: number; z: number; ko: boolean }
+  | { type: 'active'; unit: number; moveId: string; faint: boolean }
+  | { type: 'hit'; from: number; to: number; moveId: string; damage: number; x: number; z: number; ko: boolean; faint: boolean }
   | { type: 'evade'; unit: number; just: boolean }
   /** 踏ん張って受けた */
   | { type: 'brace'; unit: number }
