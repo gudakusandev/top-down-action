@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import type { Battle } from '../sim/battle.ts'
-import type { Thing } from '../sim/types.ts'
+import type { SimEvent, Thing } from '../sim/types.ts'
 import { overlay } from './materials.ts'
+import type { Particles } from './particles.ts'
 import type { Look, Marks } from './look/look.ts'
 
 /** 場に残る物(岩、いばら、茂み、つる、花、おとり)の表示 */
@@ -9,7 +10,10 @@ export class Things {
   private seen = new Map<number, THREE.Group>()
   private scene: THREE.Scene
   private marks: Marks
-  constructor(scene: THREE.Scene, _look: Look, marks: Marks) { this.scene = scene; this.marks = marks }
+  constructor(scene: THREE.Scene, _look: Look, marks: Marks, _particles: Particles) { this.scene = scene; this.marks = marks }
+
+  /** 置かれた、壊れた、撃った、弾を止めた、の知らせ。View が受け取った順に渡す */
+  event(_b: Battle, _e: SimEvent): void {}
 
   /** team: 自分の側。だれが置いた物かを、縁の色で分ける */
   update(b: Battle, team: number, _dt: number): void {

@@ -159,7 +159,7 @@ export class View {
     this.particles.clear()
     this.danger = new DangerMarks(this.scene, this.marks)
     this.shots = new Shots(this.scene, this.marks, this.particles)
-    this.things = new Things(this.scene, this.look, this.marks)
+    this.things = new Things(this.scene, this.look, this.marks, this.particles)
     this.sync(b)
     const c = this.focus(b, 1)
     this.camX = c.x
@@ -193,6 +193,7 @@ export class View {
   onEvents(b: Battle, events: SimEvent[]): void {
     this.sync(b)
     for (const e of events) {
+      this.things.event(b, e)
       if (e.type === 'active') {
         const u = b.units[e.unit]
         const m = b.move(e.moveId)
