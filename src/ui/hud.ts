@@ -1,32 +1,41 @@
 import type { Battle } from '../sim/battle.ts'
-import type { SimEvent, Unit } from '../sim/types.ts'
+import type { GameData, SimEvent, Unit } from '../sim/types.ts'
 import { BANDS } from '../sim/types.ts'
 import text from '../../data/text.json' with { type: 'json' }
 import type { ButtonName } from '../input/pad.ts'
+import type { Arrow } from '../render/view.ts'
+import { formMark } from './mark.ts'
 
 const $ = (root: ParentNode, sel: string): HTMLElement => root.querySelector(sel)!
 
-interface Panel { name: HTMLElement; hp: HTMLElement; lag: HTMLElement; energy: HTMLElement; bands: HTMLElement[]; lagValue: number }
+interface Panel { name: HTMLElement; hp: HTMLElement; lag: HTMLElement; energy: HTMLElement; bands: HTMLElement[]; rest: HTMLElement; lagValue: number; unit: number }
 
 /** 体力の棒を、明るいままにしておく残り(割合) */
 const LOW_HP = 0.3
+/** 次の1体の名前を出しておく時間(秒) */
+const CALL_TIME = 1.5
+
+const cost = (data: GameData, id: string): number => data.forms[id].cost
 
 /** 体力と気力の棒、ボタンの文字。いま出る技は、押すボタンそのものに書く */
 export class Hud {
   private self: Panel
   private foe: Panel
   private buttons: Record<ButtonName, HTMLElement>
-  private arrow: HTMLElement
+  private arrows: HTMLElement[]
+  private call: HTMLElement
+  private callLeft = 0
   private cache = new Map<HTMLElement, string>()
 
   constructor(root: HTMLElement, buttons: Record<ButtonName, HTMLElement>) {
     this.buttons = buttons
-    this.arrow = $(root, '.arrow')
+    this.arrows = [...root.querySelectorAll<HTMLElement>('.arrow')]
+    this.call = $(root, '.call')
     const panel = (sel: string): Panel => {
       const el = $(root, sel)
       return {
         name: $(el, '.name'), hp: $(el, '.hp i'), lag: $(el, '.hp b'), energy: $(el, '.en i'),
-        bands: [...el.querySelectorAll<HTMLElement>('.bands span')], lagValue: 1,
+        bands: [...el.querySelectorAll<HTMLElement>('.bands span')], rest: $(el, '.rest'), lagValue: 1, unit: -1,
       }
     }
     this.self = panel('.self')
@@ -35,18 +44,32 @@ export class Hud {
     $(buttons.lock, '.move').textContent = text.buttons.lock
   }
 
-  reset(b: Battle, selfId: number): void {
-    const u = b.units[selfId]
-    const t = b.units.find((o) => o.team !== u.team)!
-    for (const [p, x] of [[this.self, u], [this.foe, t]] as const) {
-      p.name.textContent = b.form(x).name
-      p.lagValue = 1
-      p.bands.forEach((el, i) => {
-        el.textContent = text.bands[BANDS[i]]
-        el.classList.toggle('best', BANDS[i] === b.form(x).best)
-        el.classList.toggle('worst', BANDS[i] === b.form(x).worst)
-      })
-    }
+  reset(): void {
+    this.self.unit = this.foe.unit = -1
+    this.callLeft = 0
+    this.call.hidden = true
+  }
+
+  /** 棒が表す個体が替わったとき。減り方の跡は引き継がない */
+  private assign(b: Battle, p: Panel, x: Unit): void {
+    p.unit = x.id
+    p.name.textContent = b.form(x).name
+    p.lagValue = x.hp / b.form(x).stats.hp
+    p.bands.forEach((el, i) => {
+      el.textContent = text.bands[BANDS[i]]
+      el.classList.toggle('best', BANDS[i] === b.form(x).best)
+      el.classList.toggle('worst', BANDS[i] === b.form(x).worst)
+    })
+  }
+
+  /** 残りの個体の印。自分の控えは出る順、相手の控えは順番が分からないように重い順 */
+  private rest(b: Battle, p: Panel, shown: Unit, ours: boolean): void {
+    const field = b.units.filter((u) => u.team === shown.team && u !== shown && u.hp > 0).map((u) => u.formId)
+    const back = [...b.reserves[shown.team]]
+    if (!ours) back.sort((x, y) => cost(b.data, y) - cost(b.data, x))
+    this.put(p.rest, `${field.join()}|${back.join()}`, () => {
+      p.rest.innerHTML = [...field.map((id) => formMark(b.data, id, 'out')), ...back.map((id) => formMark(b.data, id))].join('')
+    })
   }
 
   /** 変わったときだけ書き換える */
@@ -57,6 +80,7 @@ export class Hud {
   }
 
   private panel(b: Battle, p: Panel, u: Unit, dt: number): void {
+    if (p.unit !== u.id) this.assign(b, p, u)
     const hp = u.hp / b.form(u).stats.hp
     p.lagValue = Math.max(hp, p.lagValue - dt * 0.55)
     this.put(p.hp, hp.toFixed(3), (v) => { p.hp.style.transform = `scaleX(${v})` })
@@ -68,11 +92,14 @@ export class Hud {
     p.bands.forEach((el, i) => this.put(el, String(BANDS[i] === u.band), (v) => el.classList.toggle('now', v === 'true')))
   }
 
-  update(b: Battle, selfId: number, dt: number, arrow: { x: number; y: number; angle: number } | null): void {
-    const u = b.units[selfId]
-    const t = b.units[u.targetId] ?? b.units.find((o) => o.team !== u.team)!
+  update(b: Battle, team: number, dt: number, arrows: Arrow[]): void {
+    const u = b.lead(team)
+    const t = b.target(u) ?? b.lead(1 - team)
     this.panel(b, this.self, u, dt)
     this.panel(b, this.foe, t, dt)
+    this.rest(b, this.self, u, true)
+    this.rest(b, this.foe, t, false)
+    if (this.callLeft > 0 && (this.callLeft -= dt) <= 0) this.call.hidden = true
     const now = b.currentMoves(u)
     this.button('normal', b.move(now.normal).name, '', 1)
     if (!now.big) this.button('big', text.buttons.noBig, 'none', 0)
@@ -85,9 +112,14 @@ export class Hud {
     const alone = b.enemies(u).length < 2
     this.put(this.buttons.lock, String(alone), () => this.buttons.lock.classList.toggle('alone', alone))
     this.button('dodge', text.buttons.dodge, u.energy >= cost ? '' : 'low', u.energy / cost)
-    this.put(this.arrow, arrow ? `${arrow.x.toFixed(0)},${arrow.y.toFixed(0)},${arrow.angle.toFixed(2)}` : '', () => {
-      this.arrow.style.display = arrow ? 'block' : 'none'
-      if (arrow) this.arrow.style.transform = `translate(${arrow.x}px, ${arrow.y}px) rotate(${arrow.angle}rad)`
+    this.arrows.forEach((el, i) => {
+      const a = arrows[i]
+      this.put(el, a ? `${a.x.toFixed(0)},${a.y.toFixed(0)},${a.angle.toFixed(2)},${a.danger}` : '', () => {
+        el.style.display = a ? 'block' : 'none'
+        if (!a) return
+        el.style.transform = `translate(${a.x}px, ${a.y}px) rotate(${a.angle}rad)`
+        el.classList.toggle('danger', a.danger)
+      })
     })
   }
 
@@ -110,9 +142,19 @@ export class Hud {
     })
   }
 
-  onEvents(events: SimEvent[], selfId: number): void {
+  onEvents(b: Battle, events: SimEvent[], team: number): void {
     for (const e of events) {
-      if (e.type !== 'denied' || e.unit !== selfId) continue
+      if (e.type === 'enter') {
+        const u = b.units[e.unit]
+        const ours = u.team === team
+        // 同時に出たときは、相手の方を見せる
+        if (ours && this.callLeft >= CALL_TIME) continue
+        this.call.textContent = `${ours ? text.call.self : text.call.foe} ${b.form(u).name}`
+        this.call.className = `call ${ours ? 'self' : 'foe'}`
+        this.call.hidden = false
+        this.callLeft = CALL_TIME
+      }
+      if (e.type !== 'denied' || e.unit !== b.lead(team).id) continue
       const el = this.buttons[e.button]
       el.classList.remove('deny')
       void el.offsetWidth

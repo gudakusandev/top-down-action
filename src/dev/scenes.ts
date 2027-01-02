@@ -1,10 +1,11 @@
 import type { Game } from '../game.ts'
-import { duel } from '../sim/battle.ts'
+import { swarmBattle, teamBattle } from '../sim/teams.ts'
 import { makeRng } from '../sim/math.ts'
 import type { Input } from '../sim/types.ts'
 import { NO_INPUT } from '../sim/types.ts'
 
-interface Scene { self: string; foe: string; gap: number; energy: [number, number]; hp?: [number, number]; ticks: number; act: (t: number) => [Partial<Input>, Partial<Input>] }
+/** self, foe: 2体目からは控え。swarm なら、foe は全員が始めから場に出る。at: 置く場所。energy, hp, at, act は、場に出ている順 */
+interface Scene { self: string | string[]; foe: string | string[]; swarm?: boolean; gap: number; at?: [number, number][]; energy: number[]; hp?: number[]; ticks: number; act: (t: number) => Partial<Input>[] }
 
 /** 毎回同じ条件で撮る場面。直す前と後を比べるために、条件を変えない */
 export const SCENES: Record<string, Scene> = {
@@ -20,19 +21,42 @@ export const SCENES: Record<string, Scene> = {
   big_short: { self: 'test_near', foe: 'test_far', gap: 42, energy: [90, 60], ticks: 40, act: () => [{}, {}] },
   just: { self: 'test_far', foe: 'test_near', gap: 30, energy: [60, 90], ticks: 59, act: (t) => [{ dodge: t === 50, mz: t >= 50 ? 1 : 0, mx: t >= 50 ? 0.4 : 0 }, { big: t === 20 }] },
   low: { self: 'test_near', foe: 'test_far', gap: 70, energy: [40, 60], hp: [0.24, 0.62], ticks: 40, act: () => [{}, {}] },
+  vs_small: { self: 'test_near', foe: 'test_small', gap: 20, energy: [80, 70], ticks: 37, act: (t) => [{}, { normal: t === 30 }] },
+  small_dive: { self: 'test_near', foe: 'test_small', gap: 62, energy: [80, 90], ticks: 42, act: (t) => [{}, { big: t === 20 }] },
+  own_small: { self: 'test_small', foe: 'test_huge', gap: 16, energy: [80, 70], ticks: 37, act: (t) => [{ normal: t === 32 }, {}] },
+  vs_huge: { self: 'test_near', foe: 'test_huge', gap: 30, energy: [80, 70], ticks: 44, act: (t) => [{}, { normal: t === 30 }] },
+  huge_quake: { self: 'test_near', foe: 'test_huge', gap: 40, energy: [80, 90], ticks: 56, act: (t) => [{}, { big: t === 20 }] },
+  huge_press: { self: 'test_far', foe: 'test_huge', gap: 84, energy: [80, 90], ticks: 60, act: (t) => [{}, { big: t === 20 }] },
+  huge_throw: { self: 'test_far', foe: 'test_huge', gap: 140, energy: [80, 90], ticks: 54, act: (t) => [{}, { normal: t === 14 }] },
+  own_huge: { self: 'test_huge', foe: 'test_near', gap: 34, energy: [90, 70], ticks: 52, act: (t) => [{ big: t === 20 }, {}] },
+  behind_huge: { self: 'test_small', foe: 'test_huge', gap: 20, at: [[4, -51], [0, 0]], energy: [80, 70], ticks: 40, act: () => [{}, {}] },
+  enter: { self: ['test_near', 'test_far'], foe: ['test_far', 'test_huge', 'test_small'], gap: 70, energy: [60, 60], hp: [0.5, 0.0001], ticks: 103, act: (t) => [{ normal: t === 10 }, {}] },
+  swarm_behind: { self: 'test_far', foe: ['test_huge', 'test_small', 'test_small'], swarm: true, gap: 0, at: [[-70, 50], [20, 30], [6, -22], [40, -18]], energy: [70, 60, 90, 60], ticks: 50, act: (t) => [{}, {}, { big: t === 20 }, {}] },
+  swarm: { self: ['test_far', 'test_small'], foe: ['test_huge', 'test_small', 'test_small', 'test_small'], swarm: true, gap: 0, at: [[-30, 20], [95, -40], [20, 48], [-74, 62], [14, -24]], energy: [70, 90, 60, 60, 60], ticks: 54, act: (t) => [{}, { big: t === 20 }, {}, { normal: t === 44 }, {}] },
+  swarm_big: { self: ['test_near', 'test_near'], foe: ['test_huge', 'test_small', 'test_small', 'test_small'], swarm: true, gap: 0, at: [[-20, 0], [70, 6], [26, 46], [20, -36], [-66, 30]], energy: [70, 90, 60, 60, 60], ticks: 60, act: (t) => [{}, { big: t === 20 }, {}, {}, {}] },
+  swarm_off: { self: 'test_near', foe: ['test_small', 'test_huge', 'test_small'], swarm: true, gap: 0, at: [[0, 70], [10, 196], [-20, -76], [-50, 130]], energy: [70, 60, 90, 60], ticks: 56, act: (t) => [{}, {}, { big: t === 20 }, {}] },
   apart: { self: 'test_far', foe: 'test_far', gap: 222, energy: [35, 60], ticks: 40, act: () => [{}, {}] },
 }
 
 export function runScene(game: Game, name: string): void {
   const s = SCENES[name]
   Math.random = makeRng(7)
-  const b = duel(game.data, s.self, s.foe, s.gap)
-  b.units.forEach((u, i) => { u.energy = s.energy[i]; u.hp *= s.hp?.[i] ?? 1; u.z = i ? -10 : 10 })
+  const [self, foe] = [[s.self].flat(), [s.foe].flat()]
+  const b = s.swarm ? swarmBattle(game.data, self, foe) : teamBattle(game.data, self, foe, s.gap)
+  b.units.forEach((u, i) => {
+    u.energy = s.energy[i]
+    u.hp *= s.hp?.[i] ?? 1
+    if (s.at) [u.x, u.z] = s.at[i]
+    else u.z = i ? -10 : 10
+    u.px = u.x
+    u.pz = u.z
+  })
+  // 置き直した場所から、相手を向かせる
+  if (s.at) for (const u of b.units) { const t = b.nearestEnemy(u)!; u.targetId = t.id; u.facing = u.pfacing = Math.atan2(t.z - u.z, t.x - u.x) }
   game.start()
   game.load(b)
   for (let t = 0; t < s.ticks; t++) {
-    const [a, c] = s.act(t)
-    game.tick([{ ...NO_INPUT, ...a }, { ...NO_INPUT, ...c }])
+    game.tick(s.act(t).map((a) => ({ ...NO_INPUT, ...a })))
     game.draw(1, 1 / 60)
   }
 }

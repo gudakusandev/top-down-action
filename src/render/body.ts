@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { Form, Move, Unit } from '../sim/types.ts'
 import { clamp, lerp } from '../sim/math.ts'
-import { COLORS, Outline, Toon, color, overlay } from './materials.ts'
+import { COLORS, Holes, Outline, Toon, color, overlay } from './materials.ts'
 
 /** 体の動きの目標値。部品ごとの形はこれを読んで決める */
 interface Motion {
@@ -16,6 +16,9 @@ interface Motion {
 
 const WHITE = color(COLORS.text)
 const DANGER = color(COLORS.danger)
+/** 出てくる1体が降りてくる高さと、着地までの割合 */
+const DROP = 90
+export const LAND = 0.55
 const easeOut = (p: number): number => 1 - (1 - p) ** 3
 
 function styleOf(m: Move): Motion['style'] {
@@ -35,7 +38,9 @@ export class Body {
   private shadow: THREE.Mesh
   private main: Toon
   private sub: Toon
-  private outline = new Outline()
+  private outline: Outline
+  /** 後ろに隠れた相手を見せるために、体を透かす場所 */
+  holes = new Holes()
   private parts: THREE.Object3D[] = []
   private cur: Motion = { lean: 0, hop: 0, stretch: 0, shake: 0, swing: 0, style: 'rest', tilt: 0 }
   private level = 2
@@ -43,12 +48,18 @@ export class Body {
   private time = Math.random() * 10
   private form: Form
   private height: number
+  /** 動きの大きさ。大きい体ほど大きく動くが、体の比ほどは増やさない */
+  private reach: number
+  private enterTicks: number
 
-  constructor(form: Form) {
+  constructor(form: Form, enterTicks: number) {
     this.form = form
+    this.enterTicks = enterTicks
+    this.reach = Math.sqrt(form.radius / 14)
     const pal = COLORS.forms[form.look.palette as keyof typeof COLORS.forms]
-    this.main = new Toon(pal.main)
-    this.sub = new Toon(pal.sub)
+    this.main = new Toon(pal.main, this.holes)
+    this.sub = new Toon(pal.sub, this.holes)
+    this.outline = new Outline(this.holes)
     const r = form.radius
     const s = r / 14
     this.shadow = new THREE.Mesh(new THREE.CircleGeometry(r * 0.95, 24), overlay(COLORS.ground[0], 0.6))
@@ -71,6 +82,23 @@ export class Body {
       this.add(new THREE.SphereGeometry(4 * s, 10, 8), this.sub, -3 * s, 23.5 * s, 0, [1.5, 0.7, 0.8])
       eye(9.6 * s, 17.5 * s, 4.6 * s, 1.9 * s)
       for (const k of [-1, 1]) this.parts.push(this.add(new THREE.SphereGeometry(5.6 * s, 12, 10), this.sub, 8 * s, 8 * s, 12.5 * s * k))
+    } else if (form.look.shape === 'small') {
+      // 小型:頭だけのような丸い体と、2つの耳。振るのは尾
+      this.height = 15
+      this.add(new THREE.SphereGeometry(6.8, 14, 12), this.main, 0, 6.4, 0, [1.08, 0.94, 1])
+      for (const k of [-1, 1]) this.add(new THREE.SphereGeometry(2.3, 8, 8), this.main, -1, 12.6, 3.6 * k, [0.8, 1.7, 0.8])
+      eye(5.2, 8, 2.7, 1.3)
+      this.parts.push(this.add(new THREE.SphereGeometry(2.9, 8, 8), this.sub, -7.5, 5, 0))
+    } else if (form.look.shape === 'huge') {
+      // 巨大型:低く広い甲羅と、前に出た小さな頭。両の前足で打つ
+      this.height = 54
+      this.add(new THREE.SphereGeometry(39, 28, 18), this.main, -3, 22, 0, [1, 0.8, 1])
+      for (const [x, y, z, r] of [[-4, 50, 0, 11], [-20, 43, 15, 8], [-20, 43, -15, 8], [12, 44, 14, 7], [12, 44, -14, 7]]) {
+        this.add(new THREE.SphereGeometry(r, 10, 8), this.sub, x, y, z, [1, 0.62, 1])
+      }
+      this.add(new THREE.SphereGeometry(13, 16, 12), this.main, 33, 22, 0, [1, 0.9, 1.05])
+      eye(43, 27, 5.5, 2.4)
+      for (const k of [-1, 1]) this.parts.push(this.add(new THREE.SphereGeometry(12, 14, 10), this.sub, 26, 9, 33 * k, [1.15, 0.8, 1]))
     } else {
       // 遠距離型:細長い体と、前に浮かぶ玉
       this.height = 38 * s
@@ -100,7 +128,13 @@ export class Body {
     const a = u.action
     const t = u.freeze > 0 || a.type === 'idle' ? (a.type === 'idle' ? 0 : a.t) : a.t - 1 + alpha
     const m: Motion = { lean: 0, hop: 0, stretch: 0, shake: 0, swing: 0, style: 'rest', tilt: 0 }
-    if (a.type === 'move') {
+    if (a.type === 'enter') {
+      // 上から降りてきて、着地で一度つぶれる
+      const q = clamp(t / (this.enterTicks * LAND), 0, 1)
+      const r = clamp((t / this.enterTicks - LAND) / (1 - LAND), 0, 1)
+      m.hop = (DROP * (1 - q * q)) / this.reach
+      m.stretch = q < 1 ? 0.2 : -0.3 * Math.sin((1 - r) * Math.PI * 0.5) * (1 - r)
+    } else if (a.type === 'move') {
       const d = move(a.moveId)
       const big = d.kind === 'big'
       m.style = styleOf(d)
@@ -160,12 +194,13 @@ export class Body {
     this.inner.rotation.set(0, -(u.pfacing + df * alpha), 0)
 
     const speed = u.action.type === 'idle' ? Math.hypot(u.vx, u.vz) / this.form.stats.speed : 0
-    const step = Math.sin(this.time * 17)
+    const step = Math.sin((this.time * 17) / this.reach)
     const breath = Math.sin(this.time * 3.2) * 0.025 * (1 - speed)
     const st = c.stretch + breath + step * 0.06 * speed
     const sx = Math.sin(this.time * 90) * c.shake
     const f = -this.inner.rotation.y
-    this.inner.position.set(Math.cos(f) * c.lean + sx, c.hop + Math.max(0, step) * 2.2 * speed, Math.sin(f) * c.lean)
+    const far = this.reach
+    this.inner.position.set(Math.cos(f) * c.lean * far + sx, (c.hop + Math.max(0, step) * 2.2 * speed) * far, Math.sin(f) * c.lean * far)
     this.inner.rotation.order = 'YXZ'
     this.inner.rotation.z = -c.tilt - c.lean * 0.018
     this.inner.scale.set(1 - st * 0.55, 1 + st, 1 - st * 0.55)
@@ -182,7 +217,7 @@ export class Body {
     const pulse = big ? 0.5 + 0.5 * Math.sin(this.time * (a.aimed ? 50 : 20)) : 0
     for (const m of [this.main, this.sub]) {
       m.level(this.level)
-      if (this.flash > 0) m.tint(WHITE, 0.85)
+      if (this.flash > 0) m.tint(WHITE, 0.85 * Math.min(1, 1 / this.reach)) // 大きい体は、光る面が広いので弱める
       else m.tint(DANGER, pulse * 0.45)
       m.fade = a.type === 'down' ? clamp((a.t - 30) / 40, 0, 1) : a.type === 'dodge' && a.t <= 10 ? 0.3 : 0
     }
@@ -197,7 +232,41 @@ export class Body {
     const w = c.swing
     const back = Math.max(0, -w)
     const out = Math.max(0, w)
-    if (this.form.look.shape === 'ball') {
+    const shape = this.form.look.shape
+    if (shape === 'small') {
+      // 尾を後ろで溜めて、体の横から前へ振り出す
+      const p = this.parts[0]
+      const ang = Math.PI * (1 + back * 0.25) - out * Math.PI * 0.9
+      const far = 7.5 + back * 2 + out * 6
+      p.position.set(Math.cos(ang) * far, 5 + back * 5 + Math.sin(this.time * 9) * 0.5, Math.sin(ang) * far)
+      p.scale.setScalar(1 + back * 0.5)
+    } else if (shape === 'huge') {
+      this.parts.forEach((p, i) => {
+        const k = i === 0 ? -1 : 1
+        let x = 26
+        let y = 9
+        let z = 33 * k
+        if (c.style === 'sweep' && i === 0) {
+          // 片方の前足で、前をまとめて払う
+          const ang = lerp(-0.9, -1.9, back) + out * 2.3
+          const far = 42 + out * 30
+          x = Math.cos(ang) * far
+          z = Math.sin(ang) * far
+        } else if (c.style === 'slam') {
+          x = 26 + back * 2 + out * 8
+          y = 9 + back * 40
+        } else if (c.style === 'thrust') {
+          x = 26 - back * 10 + out * 32
+          y = 9 + back * 22
+          z = k * (33 - out * 24)
+        } else if (c.style === 'throw') {
+          x = 26 - back * 12 + out * 22
+          y = 9 + back * 34
+          z = k * (33 - back * 16 - out * 16)
+        }
+        p.position.set(x, y, z)
+      })
+    } else if (shape === 'ball') {
       this.parts.forEach((p, i) => {
         const k = i === 0 ? -1 : 1
         let x = 8

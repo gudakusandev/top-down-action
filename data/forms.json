@@ -3,8 +3,8 @@
     "name": "近距離型",
     "size": "medium",
     "radius": 14,
-    "cost": 35,
-    "stats": { "hp": 132, "speed": 112, "power": 1.0, "regen": 13 },
+    "cost": 30,
+    "stats": { "hp": 132, "speed": 112, "power": 1.0, "regen": 13, "turn": 14 },
     "best": "near",
     "worst": "far",
     "bands": { "near": 44, "mid": 90, "far": 150 },
@@ -19,8 +19,8 @@
     "name": "遠距離型",
     "size": "medium",
     "radius": 14,
-    "cost": 35,
-    "stats": { "hp": 120, "speed": 98, "power": 1.0, "regen": 11 },
+    "cost": 30,
+    "stats": { "hp": 120, "speed": 98, "power": 1.0, "regen": 11, "turn": 14 },
     "best": "far",
     "worst": "near",
     "bands": { "near": 44, "mid": 106, "far": 180 },
@@ -30,5 +30,37 @@
       "far": { "normal": "arrow", "big": "ray" }
     },
     "look": { "shape": "tower", "palette": "form_far" }
+  },
+  "test_small": {
+    "name": "小型",
+    "size": "small",
+    "radius": 7,
+    "cost": 15,
+    "stats": { "hp": 72, "speed": 150, "power": 1.0, "regen": 16, "turn": 18 },
+    "best": "near",
+    "worst": "far",
+    "bands": { "near": 30, "mid": 74, "far": 120 },
+    "moves": {
+      "near": { "normal": "scratch", "big": "bite" },
+      "mid": { "normal": "hop", "big": "dive" },
+      "far": { "normal": "seed", "big": null }
+    },
+    "look": { "shape": "small", "palette": "form_small" }
+  },
+  "test_huge": {
+    "name": "巨大型",
+    "size": "huge",
+    "radius": 42,
+    "cost": 45,
+    "stats": { "hp": 200, "speed": 86, "power": 1.0, "regen": 10, "turn": 1.5 },
+    "best": "near",
+    "worst": "far",
+    "bands": { "near": 50, "mid": 112, "far": 160 },
+    "moves": {
+      "near": { "normal": "swat", "big": "quake" },
+      "mid": { "normal": "fissure", "big": "press" },
+      "far": { "normal": "boulder", "big": null }
+    },
+    "look": { "shape": "huge", "palette": "form_huge" }
   }
 }

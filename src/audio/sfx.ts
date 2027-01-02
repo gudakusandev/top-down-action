@@ -103,6 +103,14 @@ export class Sfx {
     this.tone('triangle', 1980, 1980, 0.26, 0.3, pan, 0.06)
     this.noise(5200, 7000, 2, 0.08, 0.16, pan)
   }
+  /** 次の1体が降りてくる。大きい体ほど、低く重い音 */
+  enter(pan: number, size: number): void {
+    if (!this.ready('enter', 0.1)) return
+    const k = 1 / Math.sqrt(size)
+    this.tone('sine', 900 * k, 260 * k, 0.3, 0.2, pan)
+    this.tone('sine', 170 * k, 46 * k, 0.3, 0.6, pan, 0.31)
+    this.noise(700 * k, 160 * k, 0.7, 0.22, 0.35, pan, 0.31)
+  }
   denied(): void {
     if (!this.ready('denied', 0.08)) return
     this.tone('square', 150, 130, 0.06, 0.16)

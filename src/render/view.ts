@@ -5,7 +5,7 @@ import { BANDS } from '../sim/types.ts'
 import { gapRange, trueReach } from '../sim/data.ts'
 import { clamp, lerp } from '../sim/math.ts'
 import { COLORS, color, groundMaterial, lineMat, overlay } from './materials.ts'
-import { Body } from './body.ts'
+import { Body, LAND } from './body.ts'
 import { Edge, type Pairs, Strip, arcPairs, shapePairs } from './strip.ts'
 import { Particles } from './particles.ts'
 
@@ -25,6 +25,8 @@ const DANGER_FOE = [0.36, 0.54, 0.46, 0.64]
 const JUST_TIME = 0.36
 /** 右下のボタンに相手が隠れにくいように、戦いを少し左へ寄せる(画素) */
 const BUTTON_SIDE = 12
+/** 画面の外を知らせる矢印。danger: 大技を構えている */
+export interface Arrow { x: number; y: number; angle: number; danger: boolean }
 
 /** 1体ぶんの表示 */
 class UnitView {
@@ -45,6 +47,7 @@ class UnitView {
   swingFull = 1
   energy = 1
   bandGlow = 0
+  landed = true
   constructor(scene: THREE.Scene, body: Body, team: THREE.Color) {
     this.body = body
     this.ringBack = new Strip(overlay(COLORS.ground[0], 0.75), 4)
@@ -85,7 +88,7 @@ export class View {
   private shared = new Set<unknown>()
   private particles = new Particles()
   private columns: { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; life: number; full: number }[] = []
-  private selfId = 0
+  private team = 0
   private camX = 0
   private camZ = 0
   private shake = 0
@@ -131,7 +134,7 @@ export class View {
     this.camera.updateProjectionMatrix()
   }
 
-  reset(b: Battle, selfId: number): void {
+  reset(b: Battle, team: number): void {
     this.scene.remove(this.particles.points)
     this.scene.traverse((o) => {
       if (!(o instanceof THREE.Mesh || o instanceof THREE.Line)) return
@@ -142,7 +145,7 @@ export class View {
     this.shots.clear()
     this.columns = []
     this.units = []
-    this.selfId = selfId
+    this.team = team
     this.shake = 0
     const R = this.data.rules.arenaRadius
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), groundMaterial(R))
@@ -150,15 +153,24 @@ export class View {
     ground.renderOrder = -1
     this.scene.add(ground, this.particles.points)
     this.particles.clear()
-    const team = b.units[selfId].team
-    for (const u of b.units) this.units.push(new UnitView(this.scene, new Body(b.form(u)), u.team === team ? ALLY : ENEMY))
+    this.sync(b)
     const c = this.focus(b, 1)
     this.camX = c.x
     this.camZ = c.z
   }
 
+  /** 途中から出てきた個体の表示を作る */
+  private sync(b: Battle): void {
+    for (let i = this.units.length; i < b.units.length; i++) {
+      const u = b.units[i]
+      const v = new UnitView(this.scene, new Body(b.form(u), b.data.rules.relief.enter), u.team === this.team ? ALLY : ENEMY)
+      v.landed = u.action.type !== 'enter'
+      this.units.push(v)
+    }
+  }
+
   private focus(b: Battle, alpha: number): { x: number; z: number } {
-    const s = b.units[this.selfId]
+    const s = b.lead(this.team)
     const t = b.units[s.targetId] ?? s
     const sx = lerp(s.px, s.x, alpha)
     const sz = lerp(s.pz, s.z, alpha)
@@ -172,6 +184,7 @@ export class View {
   }
 
   onEvents(b: Battle, events: SimEvent[]): void {
+    this.sync(b)
     for (const e of events) {
       if (e.type === 'active') {
         const u = b.units[e.unit]
@@ -182,17 +195,19 @@ export class View {
         // 通常技は外側の刃先だけを光らせ、相手の体を塗りつぶさない
         v.swing.set(pairs, m.kind === 'big' || m.shape.type === 'line' ? 0 : 0.68)
         v.swingLife = v.swingFull = (m.active + (m.kind === 'big' ? 10 : 5)) / 60
-        v.swing.mesh.material.color.copy(m.kind === 'big' ? DANGER : u.team === b.units[this.selfId].team ? ALLY : ENEMY)
+        v.swing.mesh.material.color.copy(m.kind === 'big' ? DANGER : u.team === this.team ? ALLY : ENEMY)
         if (m.kind === 'big') this.bigRelease(u, m, pairs)
       } else if (e.type === 'hit') {
         const big = b.move(e.moveId).kind === 'big'
         this.units[e.to].body.hit(big)
         const f = b.units[e.from]
-        this.particles.burst(e.x, 14, e.z, e.x - f.x, e.z - f.z, big ? 26 : 9, big ? 190 : 120, big ? 5 : 3, TEXT)
+        const y = this.units[e.to].body.top * 0.45
+        this.particles.burst(e.x, y, e.z, e.x - f.x, e.z - f.z, big ? 26 : 9, big ? 190 : 120, big ? 5 : 3, TEXT)
         this.shake = Math.max(this.shake, big ? 6 : 1.6)
       } else if (e.type === 'dodge') {
         const u = b.units[e.unit]
-        this.particles.burst(u.x, 2, u.z, -(u.action.type === 'dodge' ? u.action.dx : 0), -(u.action.type === 'dodge' ? u.action.dz : 0), 7, 60, 3, DUST)
+        const wide = b.form(u).radius / 14
+        this.particles.burst(u.x, 2, u.z, -(u.action.type === 'dodge' ? u.action.dx : 0), -(u.action.type === 'dodge' ? u.action.dz : 0), Math.round(7 * wide), 60 * Math.sqrt(wide), 3, DUST)
       } else if (e.type === 'evade' && e.just) {
         const u = b.units[e.unit]
         this.units[e.unit].justLife = JUST_TIME
@@ -242,22 +257,47 @@ export class View {
   /** 使っている形の数。対戦を重ねても増え続けないかの確認用 */
   get geometries(): number { return this.renderer.info.memory.geometries }
 
-  /** ロック中の相手が画面の外にいるときの、矢印の位置(cssピクセル)。見えていれば null */
-  offscreen(b: Battle): { x: number; y: number; angle: number } | null {
-    const t = b.target(b.units[this.selfId])
-    if (!t) return null
-    const x = t.x - this.camX - BUTTON_SIDE
-    const y = (t.z - this.camZ) * this.sin
-    const hx = this.width / 2
-    const hy = this.height / 2
-    if (Math.abs(x) < hx && y < hy + 8 && y > -hy - 4) return null
-    const k = Math.min((hx - 20) / Math.abs(x || 1e-6), (hy - 20) / Math.abs(y || 1e-6))
-    return { x: (hx + x * k) * this.cssScale + this.canvas.offsetLeft, y: (hy + y * k) * this.cssScale + this.canvas.offsetTop, angle: Math.atan2(y, x) }
+  /** 画面の外にいる相手の矢印(cssピクセル)。狙っている相手と、大技を構えている相手だけを知らせる */
+  offscreen(b: Battle): Arrow[] {
+    const out: Arrow[] = []
+    const t = b.target(b.lead(this.team))
+    for (const u of b.units) {
+      if (u.team === this.team || u.hp <= 0) continue
+      const danger = u.action.type === 'move' && b.move(u.action.moveId).kind === 'big' && u.action.t <= b.move(u.action.moveId).windup
+      if (u !== t && !danger) continue
+      const r = b.form(u).radius
+      const x = u.x - this.camX - BUTTON_SIDE
+      const y = (u.z - this.camZ) * this.sin
+      const hx = this.width / 2
+      const hy = this.height / 2
+      if (Math.abs(x) < hx + r * 0.5 && y < hy + 8 && y > -hy - 4) continue
+      const k = Math.min((hx - 20) / Math.abs(x || 1e-6), (hy - 20) / Math.abs(y || 1e-6))
+      out.push({ x: (hx + x * k) * this.cssScale + this.canvas.offsetLeft, y: (hy + y * k) * this.cssScale + this.canvas.offsetTop, angle: Math.atan2(y, x), danger })
+    }
+    return out
+  }
+
+  /** 体が別の体に隠れるとき、手前の体に穴を開けて見せる */
+  private reveal(b: Battle, alpha: number, px: number, py: number): void {
+    const at = b.units.map((u) => ({ u, x: lerp(u.px, u.x, alpha), z: lerp(u.pz, u.z, alpha), r: b.form(u).radius, top: this.units[u.id].body.top * this.cos }))
+    for (const front of at) {
+      const { holes } = this.units[front.u.id].body
+      holes.clear()
+      // 同じくらいの大きさどうしは、隠れても半分までなので、そのまま重ねる
+      for (const o of at) {
+        if (o.u.hp <= 0 || front.r < o.r * 1.5 || o.z >= front.z) continue
+        // 手前の体が画面の上へ届く高さより、奥の体の真ん中が低ければ、半分より多く隠れている
+        const up = (front.z - o.z) * this.sin + o.top * 0.5
+        if (Math.abs(front.x - o.x) > front.r * 0.95 || up > front.top * 0.4 + front.r * 0.9) continue
+        holes.add(this.width / 2 + o.x - px, this.height / 2 - (o.z * this.sin - py) + o.top * 0.5, o.r * 1.25 + o.top * 0.3 + 3)
+      }
+    }
   }
 
   render(b: Battle, alpha: number, dt: number): void {
     this.time += dt
-    const self = b.units[this.selfId]
+    this.sync(b)
+    const self = b.lead(this.team)
     const f = this.focus(b, alpha)
     const k = 1 - Math.exp(-dt * 9)
     this.camX += (f.x - this.camX) * k
@@ -270,7 +310,8 @@ export class View {
     this.camera.position.set(px, D * this.sin, py / this.sin + D * this.cos)
 
     for (const u of b.units) this.updateUnit(b, u, self, alpha, dt)
-    this.updateShots(b, self.team, alpha)
+    this.reveal(b, alpha, px, py)
+    this.updateShots(b, alpha)
     for (const c of this.columns) {
       c.life -= dt
       const q = clamp(c.life / c.full, 0, 1)
@@ -291,7 +332,16 @@ export class View {
     const z = lerp(u.pz, u.z, alpha)
     const alive = u.hp > 0
     const locked = self.targetId === u.id && alive
-    const ours = u.team === self.team
+    const ours = u.team === this.team
+    if (!v.landed && !(u.action.type === 'enter' && u.action.t < b.data.rules.relief.enter * LAND)) {
+      v.landed = true
+      const n = Math.round(form.radius * 0.9)
+      for (let i = 0; i < n; i++) {
+        const q = (i / n) * Math.PI * 2
+        this.particles.add(x + Math.cos(q) * form.radius, 2, z + Math.sin(q) * form.radius, Math.cos(q) * 60, 25, Math.sin(q) * 60, 0.35, 3, DUST, 120)
+      }
+      this.shake = Math.max(this.shake, form.radius / 12)
+    }
     v.energy = lerp(v.energy, u.energy / b.data.rules.energy.max, 1 - Math.exp(-dt * 18))
     v.body.update(u, (id) => b.move(id), alpha, dt, ours ? ALLY : ENEMY, locked, v.energy)
 
@@ -300,11 +350,13 @@ export class View {
     const r1 = form.radius + 5.5
     const half = Math.PI * clamp(v.energy, 0, 1)
     const wob = u.engaged ? 0 : 1
+    const size = Math.sqrt(form.radius / 14)
+    const lobes = Math.round(5 * size)
     const ring = (from: number, to: number): Pairs => {
       const p = arcPairs(0, 0, r0, r1, from, to, 60)
       return p.map(([ix, iz, ox, oz]) => {
         const a = Math.atan2(oz, ox)
-        const w = wob * Math.sin(a * 5 + this.time * 7) * 2.4
+        const w = wob * Math.sin(a * lobes + this.time * 7) * 2.4 * size
         const c = Math.cos(a) * w
         const s = Math.sin(a) * w
         return [x + ix + c, z + iz + s, x + ox + c, z + oz + s]
@@ -388,14 +440,14 @@ export class View {
     }
   }
 
-  private updateShots(b: Battle, team: number, alpha: number): void {
+  private updateShots(b: Battle, alpha: number): void {
     const seen = new Set<number>()
     for (const s of b.shots) {
       seen.add(s.id)
       let g = this.shots.get(s.id)
       const m = b.move(s.moveId)
       const r = m.shape.type === 'shot' ? m.shape.radius : 4
-      const mat = this.shotMats[s.team === team ? 0 : 1]
+      const mat = this.shotMats[s.team === this.team ? 0 : 1]
       if (!g) {
         g = new THREE.Group()
         // 速い技ほど細長く描く。幅は当たる幅と同じ

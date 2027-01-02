@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { Battle, duel } from '../src/sim/battle.ts'
+import { Battle } from '../src/sim/battle.ts'
+import { canAdd, duel, fullTeams, orders, randomTeam, swarmBattle, teamBattle, teamCost } from '../src/sim/teams.ts'
 import { checkData, gapRange, loadData, longestReach, nextBand, trueReach } from '../src/sim/data.ts'
 import { distToShape } from '../src/sim/shapes.ts'
 import { Ai } from '../src/sim/ai.ts'
-import { runDuel } from '../src/sim/run.ts'
+import { openShare, widestHole } from '../src/sim/block.ts'
+import { makeRng } from '../src/sim/math.ts'
+import { runDuel, runSwarm, runTeams } from '../src/sim/run.ts'
+import { Crew, Swarm } from '../src/sim/squad.ts'
 import { type AiProfile, type Input, NO_INPUT } from '../src/sim/types.ts'
 
 const press = (p: Partial<Input>): Input => ({ ...NO_INPUT, ...p })
@@ -21,16 +25,30 @@ function place(b: Battle, gap: number): void {
 
 describe('データ', () => {
   it('書き間違いがない', () => expect(checkData(loadData())).toEqual([]))
-  it('大技は通常技より予備動作が大きく、体力の約半分を奪う', () => {
+  it('大技は通常技より予備動作が大きく、同じコストの相手の体力の約半分を奪う', () => {
     const d = loadData()
-    const hp = Object.values(d.forms).map((f) => f.stats.hp)
-    for (const m of Object.values(d.moves).filter((x) => x.kind === 'big')) {
-      expect(m.windup).toBeGreaterThan(30)
-      for (const h of hp) {
-        expect(m.power / h).toBeGreaterThan(0.33)
-        expect(m.power / h).toBeLessThan(0.55)
+    for (const f of Object.values(d.forms)) {
+      const same = Object.values(d.forms).filter((o) => o.cost === f.cost)
+      for (const s of Object.values(f.moves)) {
+        if (!s.big) continue
+        const m = d.moves[s.big]
+        expect(m.windup, m.name).toBeGreaterThan(d.moves[s.normal].windup * 1.8)
+        for (const o of same) {
+          expect(m.power / o.stats.hp, m.name).toBeGreaterThan(0.33)
+          expect(m.power / o.stats.hp, m.name).toBeLessThan(0.55)
+        }
       }
     }
+  })
+  it('大きいほどコストが高く、体も大きい。同じ大きさは同じコスト', () => {
+    const d = loadData()
+    const of = (size: string) => Object.values(d.forms).filter((f) => f.size === size)
+    const [s, m, h] = ['small', 'medium', 'huge'].map(of)
+    for (const g of [s, m, h]) expect(new Set(g.map((f) => f.cost)).size).toBe(1)
+    expect(s[0].cost).toBeLessThan(m[0].cost)
+    expect(m[0].cost).toBeLessThan(h[0].cost)
+    expect(Math.max(...s.map((f) => f.radius))).toBeLessThan(Math.min(...m.map((f) => f.radius)))
+    expect(Math.max(...m.map((f) => f.radius))).toBeLessThan(Math.min(...h.map((f) => f.radius)))
   })
 })
 
@@ -136,14 +154,15 @@ describe('敵の考え方', () => {
     expect(late.length).toBeGreaterThan(5)
     expect(Math.min(...late)).toBeGreaterThan(d.ai.standard.reaction)
   })
-  it('狙う相手が替わっても、反応の遅れの間は構えや気力に気づかない', () => {
+  it('狙っていない相手の構えや気力の変化にも、反応の遅れより早くは気づかない', () => {
+    /** 18コマ目に、まだ狙っていない方の相手が変わる。20コマ目に、狙いをそちらへ移す */
     const first = (at: number, mine: number, theirs: number, seed: number): string[] => {
       const b = new Battle(d, [{ team: 0, formId: 'test_far', x: 0, z: 0 }, { team: 1, formId: 'test_near', x: 150, z: 0 }, { team: 1, formId: 'test_near', x: -48, z: 0 }])
       const brain = new Ai({ ...d.ai.standard, dodgeSkill: 1 }, seed)
       const log: string[] = []
       for (let t = 0; t < 40; t++) {
         b.units[0].energy = mine
-        b.units[2].energy = theirs
+        b.units[2].energy = t < 18 ? 100 : theirs
         b.units[0].targetId = t < 20 ? 1 : 2
         log.push(JSON.stringify(brain.think(b, b.units[0])))
         b.step(t === at ? slam(b, 2) : [])
@@ -156,7 +175,7 @@ describe('敵の考え方', () => {
       seen.push(gone(first(18, 0, 100, seed), first(-1, 0, 100, seed)))
       seen.push(gone(first(-1, 100, 10, seed), first(-1, 100, 100, seed)))
     }
-    expect(Math.min(...seen)).toBeGreaterThanOrEqual(20 + d.ai.standard.reaction)
+    expect(Math.min(...seen)).toBeGreaterThanOrEqual(18 + d.ai.standard.reaction)
   })
   it('殴られてから切り返すまでに、反応の遅れを挟む', () => {
     for (const [me, foe, gap, level] of [['test_near', 'test_far', 70, 'standard'], ['test_far', 'test_near', 10, 'standard'], ['test_far', 'test_near', 10, 'easy'], ['test_near', 'test_near', 10, 'easy']] as const) {
@@ -429,7 +448,7 @@ describe('当たり判定', () => {
       const [a, t] = b.units
       a.x = -120
       a.z = t.z = 0
-      t.x = a.x + 28 + gap
+      t.x = a.x + b.form(a).radius + b.form(t).radius + gap
       a.energy = 100
       a.action = { type: 'move', moveId: id, t: 0, mult: 1, aimed: false, aimX: 0, aimZ: 0, dashLeft: 0, dashPerTick: 0, hit: [], serial: 1 }
       let hit = false
@@ -566,7 +585,7 @@ describe('見切り', () => {
 
 describe('大技が本当に届く距離', () => {
   const d = loadData()
-  it.each([['test_near', 'near'], ['test_near', 'mid'], ['test_far', 'mid'], ['test_far', 'far']] as const)('%s の %s。印の内側では当たり、外側では当たらない', (form, band) => {
+  it.each([['test_near', 'near'], ['test_near', 'mid'], ['test_far', 'mid'], ['test_far', 'far'], ['test_small', 'near'], ['test_small', 'mid'], ['test_huge', 'near'], ['test_huge', 'mid']] as const)('%s の %s。印の内側では当たり、外側では当たらない', (form, band) => {
     const m = d.moves[d.forms[form].moves[band].big!]
     const reach = trueReach(m, d.forms[form].radius, d.forms.test_near.radius)
     for (const [gap, hit] of [[reach - 1.5, true], [reach + 1.5, false]] as const) {
@@ -606,17 +625,279 @@ describe('対称性と再現性', () => {
     expect(b.over).toBe(true)
     expect(b.winner).toBeNull()
   })
-  it('ロック切り替えで、生きている敵を順に選ぶ', () => {
-    const d = loadData()
-    const b = new Battle(d, [
-      { team: 0, formId: 'test_near', x: 0, z: 0 },
-      { team: 1, formId: 'test_far', x: 60, z: 0 },
-      { team: 1, formId: 'test_far', x: -120, z: 0 },
-    ])
+})
+
+describe('狙い替え', () => {
+  const d = loadData()
+  /** 近い順に、1:右 2:左 3:奥 */
+  const field = (): Battle => new Battle(d, [
+    { team: 0, formId: 'test_near', x: 0, z: 0 },
+    { team: 1, formId: 'test_far', x: 60, z: 0 },
+    { team: 1, formId: 'test_far', x: -120, z: 0 },
+    { team: 1, formId: 'test_far', x: 0, z: -160 },
+  ])
+  const push = (b: Battle): number => { b.step([press({ lock: true })]); return b.units[0].targetId }
+  it('始めは一番近い敵。続けて押すと、全員を一巡する', () => {
+    const b = field()
     expect(b.units[0].targetId).toBe(1)
-    b.step([press({ lock: true })])
+    const seen = [push(b), push(b), push(b)]
+    expect(new Set(seen)).toEqual(new Set([1, 2, 3]))
+    expect(seen[2]).toBe(1)
+  })
+  it('間をあけて押すと、一番近い敵に戻る', () => {
+    const b = field()
+    push(b)
+    for (let t = 0; t <= d.rules.lockCycleTicks + 1; t++) b.step([])
+    b.units[0].targetId = 3
+    expect(push(b)).toBe(1)
+  })
+  it('倒れた敵は選ばない。狙っていた敵が倒れたら、次の敵に移る', () => {
+    const b = field()
+    b.units[1].hp = 0
+    b.step([])
+    expect([2, 3]).toContain(b.units[0].targetId)
+    for (let i = 0; i < 4; i++) expect(push(b)).not.toBe(1)
+  })
+})
+
+describe('体の大きさ', () => {
+  const d = loadData()
+  it('大きい方は、ぶつかっても動きにくい', () => {
+    const b = duel(d, 'test_small', 'test_huge', -10)
+    const [x0, x1] = b.units.map((u) => u.x)
+    b.step([])
+    const [small, huge] = b.units.map((u, i) => Math.abs(u.x - [x0, x1][i]))
+    expect(small).toBeGreaterThan(huge * 5)
+  })
+  it('小さい体の技は大きい相手をあまり押せず、大きい体の技は小さい相手をよく押す', () => {
+    const b = duel(d, 'test_small', 'test_huge')
+    const [s, h] = b.units.map((u) => b.form(u))
+    expect(b.knockScale(s, h)).toBeLessThan(0.6)
+    expect(b.knockScale(h, s)).toBeGreaterThan(1.2)
+    expect(b.knockScale(s, s)).toBe(1)
+  })
+  it('巨大は振り向くのが遅い。裏に回った小型の方を向くまでに、1秒以上かかる', () => {
+    const turnTicks = (form: string): number => {
+      const b = duel(d, form, 'test_small', 10)
+      b.units[0].facing = Math.PI
+      let t = 0
+      while (Math.abs(Math.abs(b.units[0].facing) % (Math.PI * 2)) > 0.05 && t++ < 400) { b.units[1].z = 0; b.step([]) }
+      return t
+    }
+    expect(turnTicks('test_huge')).toBeGreaterThan(60)
+    expect(turnTicks('test_near')).toBeLessThan(20)
+  })
+  it('範囲に居る相手には、全員に当たる', () => {
+    const b = swarmBattle(d, ['test_huge'], ['test_small', 'test_small', 'test_small'])
+    b.units.forEach((u, i) => { if (i) { u.x = b.units[0].x + 60; u.z = (i - 2) * 22 } })
+    b.units[0].band = 'near'
+    b.units[0].facing = 0
+    b.step([press({ normal: true })])
+    for (let t = 0; t < 20; t++) b.step([])
+    expect(new Set(b.hits.filter((h) => h.from === 0).map((h) => h.to))).toEqual(new Set([1, 2, 3]))
+  })
+  it('敵の大技は、ほかの敵にも当たる', () => {
+    const b = swarmBattle(d, ['test_near'], ['test_huge', 'test_small'])
+    const [me, huge, small] = b.units
+    huge.x = 0; huge.z = 0
+    me.x = -75; me.z = 0
+    small.x = 0; small.z = 70
+    huge.band = 'near'
+    b.step([NO_INPUT, press({ big: true }), NO_INPUT])
+    for (let t = 0; t < d.moves.quake.windup + 6; t++) b.step([])
+    expect(b.hits.some((h) => h.from === 1 && h.to === 2)).toBe(true)
+  })
+})
+
+describe('交代', () => {
+  const d = loadData()
+  const { wait, enter } = d.rules.relief
+  const kill = (b: Battle, team: number): void => { b.lead(team).hp = 0; b.lead(team).action = { type: 'down', t: 0 } }
+  const team = (a: string[], c: string[]): Battle => teamBattle(d, a, c)
+  const until = (b: Battle, done: () => boolean, max = 400): number => { let t = 0; while (!done() && t < max) { b.step([]); t++ } return t }
+
+  it('倒れたら、決めた順に次が出る。勝ち残った側の体力と気力はそのまま', () => {
+    const b = team(['test_near'], ['test_small', 'test_far', 'test_huge'])
+    b.units[0].hp = 41
+    b.units[0].energy = 37
+    for (const u of b.units) u.engaged = false
+    for (const [i, id] of ['test_far', 'test_huge'].entries()) {
+      kill(b, 1)
+      expect(b.over).toBe(false)
+      const t = until(b, () => b.units.length === 3 + i)
+      expect(t).toBe(wait + 1)
+      expect(b.lead(1).formId).toBe(id)
+      expect(b.units[0].hp).toBe(41)
+    }
+    expect(b.units[0].energy).toBeGreaterThanOrEqual(37)
+    kill(b, 1)
+    b.step([])
+    expect([b.over, b.winner]).toEqual([true, 0])
+  })
+  it('出てくる間は当たらず、動けない。満タンで出て、終わると戦える', () => {
+    const b = team(['test_near'], ['test_small', 'test_far'])
+    kill(b, 1)
+    until(b, () => b.units.length === 3)
+    const n = b.units[2]
+    expect([n.hp, n.energy]).toEqual([d.forms.test_far.stats.hp, d.rules.energy.start])
+    const at = { x: n.x, z: n.z }
+    b.units[0].x = n.x - 32
+    b.units[0].z = n.z
+    b.units[0].targetId = 2
+    b.units[0].facing = 0
+    b.units[0].band = 'near'
+    for (let t = 0; t < enter - 1; t++) {
+      b.step([press({ normal: t === 1 }), NO_INPUT, press({ mx: 1, normal: true })])
+      expect(n.action.type).toBe('enter')
+    }
+    expect(n.hp).toBe(d.forms.test_far.stats.hp)
+    expect({ x: n.x, z: n.z }).toEqual(at)
+    until(b, () => n.action.type !== 'enter', 3)
     expect(b.units[0].targetId).toBe(2)
-    b.step([press({ lock: true })])
-    expect(b.units[0].targetId).toBe(1)
+  })
+  it('場の端に追い込まれていても、新しい個体は場の中の、始めの距離だけ離れた所に出る', () => {
+    const rng = makeRng(5)
+    for (let i = 0; i < 60; i++) {
+      const next = Object.keys(d.forms)[i % 4]
+      const b = team([Object.keys(d.forms)[(i >> 2) % 4]], ['test_small', next])
+      const r = (d.rules.arenaRadius - b.form(b.units[0]).radius) * (i % 3 ? 1 : rng())
+      const a = rng() * 7
+      b.units[0].x = Math.cos(a) * r
+      b.units[0].z = Math.sin(a) * r
+      kill(b, 1)
+      until(b, () => b.units.length === 3)
+      const n = b.units[2]
+      expect(Math.hypot(n.x, n.z) + b.form(n).radius).toBeLessThanOrEqual(d.rules.arenaRadius + 0.01)
+      expect(Math.abs(b.gap(b.units[0], n) - d.rules.startGap)).toBeLessThan(25)
+    }
+  })
+  it('同時に倒れたら両側から出る。控えがなければ引き分け', () => {
+    const b = team(['test_near', 'test_far'], ['test_near', 'test_far'])
+    kill(b, 0)
+    kill(b, 1)
+    until(b, () => b.units.length === 4)
+    expect(b.units.length).toBe(4)
+    expect(Math.abs(b.gap(b.units[2], b.units[3]) - d.rules.startGap)).toBeLessThan(25)
+    kill(b, 0)
+    kill(b, 1)
+    b.step([])
+    expect([b.over, b.winner]).toEqual([true, null])
+  })
+  it('左右を入れ替えても、結果が入れ替わるだけ', () => {
+    for (const [p, q] of [[['test_small', 'test_huge'], ['test_near', 'test_far']], [['test_far', 'test_near'], ['test_small', 'test_small', 'test_far']]]) {
+      let gap = 0
+      for (let s = 0; s < 40; s++) {
+        const score = (w: number | null, me: number): number => (w === null ? 0.5 : Number(w === me))
+        gap += score(runTeams(d, { team: p, ai: 'standard' }, { team: q, ai: 'standard' }, s).winner, 0) - score(runTeams(d, { team: q, ai: 'standard' }, { team: p, ai: 'standard' }, s + 500).winner, 1)
+      }
+      expect(Math.abs(gap / 40)).toBeLessThan(0.3)
+    }
+  })
+})
+
+describe('編成', () => {
+  const d = loadData()
+  const { limits, max } = d.rules.team
+  it('上限と体数を守り、それ以上は足せない所まで詰める', () => {
+    for (const limit of limits) {
+      const all = fullTeams(d, limit)
+      expect(new Set(all.map((t) => [...t].sort().join())).size).toBe(all.length)
+      for (const t of all) {
+        expect(teamCost(d, t)).toBeLessThanOrEqual(limit)
+        expect(t.length).toBeLessThanOrEqual(max)
+        for (const id of Object.keys(d.forms)) expect(canAdd(d, t, id, limit)).toBe(false)
+      }
+    }
+  })
+  it('出す順は、重なりなくすべて挙がる', () => {
+    expect(orders(['a', 'b', 'c']).length).toBe(6)
+    expect(orders(['a', 'a', 'b']).length).toBe(3)
+    expect(orders(['a', 'a', 'a', 'a']).length).toBe(1)
+  })
+  it('相手の編成は上限の中から選ばれ、出す順も変わる', () => {
+    const rng = makeRng(3)
+    const seen = new Set<string>()
+    for (let i = 0; i < 200; i++) { const t = randomTeam(d, limits[0], rng); expect(teamCost(d, t)).toBeLessThanOrEqual(limits[0]); seen.add(t.join()) }
+    expect(seen.size).toBe(fullTeams(d, limits[0]).flatMap(orders).length)
+  })
+})
+
+describe('群れ', () => {
+  const d = loadData()
+  const { packs, attackers, bigs, open } = d.rules.swarm
+  it('始めから全員が場の中に居て、重ならない', () => {
+    for (const me of Object.keys(d.forms)) {
+      for (const p of packs) {
+        const b = swarmBattle(d, [me], p.team)
+        for (const u of b.units) {
+          expect(Math.hypot(u.x, u.z) + b.form(u).radius).toBeLessThanOrEqual(d.rules.arenaRadius + 0.01)
+          for (const o of b.units) if (o.id > u.id) expect(Math.hypot(u.x - o.x, u.z - o.z), `${me} ${p.name}`).toBeGreaterThan(b.form(u).radius + b.form(o).radius)
+        }
+      }
+    }
+  })
+  it.each(packs.map((p) => p.name))('%s: 同時に攻めるのは決めた数まで。大技も同じ', (name) => {
+    const p = packs.find((x) => x.name === name)!
+    for (const ai of ['standard', 'strong']) {
+      for (let s = 0; s < 6; s++) {
+        const r = runSwarm(d, { team: ['test_near', 'test_far'], ai: 'standard' }, { team: p.team, ai }, s)
+        expect(r.attackers).toBeLessThanOrEqual(attackers)
+        expect(r.bigs).toBeLessThanOrEqual(bigs)
+      }
+    }
+  })
+  it('立つ場所は、決めた角度を空けて並ぶ', () => {
+    for (const p of packs) {
+      const b = swarmBattle(d, ['test_near'], p.team)
+      const me = b.units[0]
+      me.x = me.z = 0
+      // 全周に散らばった所から始めても、空きを作る並びになる
+      b.units.slice(1).forEach((u, i, all) => { const a = (i / all.length) * Math.PI * 2; u.x = Math.cos(a) * 110; u.z = Math.sin(a) * 110 })
+      const o = new Swarm(1).orders(b)
+      const at = [...o.values()].map((v) => v.bearing).sort((x, y) => x - y)
+      const wide = Math.max(...at.map((a, i) => (i + 1 < at.length ? at[i + 1] - a : at[0] + Math.PI * 2 - a)))
+      expect((wide * 180) / Math.PI).toBeGreaterThanOrEqual(open - 1)
+    }
+  })
+  it('1体だけになったら、ふつうの1対1と同じに動く', () => {
+    const b = swarmBattle(d, ['test_near'], ['test_small', 'test_small'])
+    b.units[2].hp = 0
+    expect(new Swarm(1).orders(b).size).toBe(0)
+  })
+  it('倒れた個体には何も押させない。途中から出た個体にも頭が付く', () => {
+    const b = teamBattle(d, ['test_near'], ['test_small', 'test_far'])
+    const made: number[] = []
+    const crew = new Crew(1, (u) => { made.push(u.id); return new Ai(d.ai.standard, u.id) })
+    b.units[1].hp = 0
+    const inputs: Input[] = []
+    for (let t = 0; t < 200; t++) { crew.think(b, inputs); if (b.units[1].hp <= 0) expect(inputs[1]).toBe(NO_INPUT); b.step(inputs) }
+    expect(made).toEqual([2])
+  })
+})
+
+describe('囲みの測り方', () => {
+  const d = loadData()
+  const ring = (n: number, r: number, gapDeg = 0): Battle => {
+    const b = new Battle(d, [{ team: 0, formId: 'test_near', x: 0, z: 0 }, ...Array.from({ length: n }, (_, i) => {
+      const a = (((i + 0.5) * (360 - gapDeg)) / n / 180) * Math.PI
+      return { team: 1, formId: 'test_near', x: Math.cos(a) * r, z: Math.sin(a) * r }
+    })])
+    return b
+  }
+  it('ぐるりと囲まれたら0、1体だけなら大きく開いている', () => {
+    expect(openShare(ring(6, 28), ring(6, 28).units[0], false)).toBe(0)
+    const one = ring(1, 40)
+    expect(openShare(one, one.units[0], false)).toBeGreaterThan(0.6)
+  })
+  it('体が通れる隙間があれば、開いていると数える', () => {
+    const b = ring(4, 30, 130)
+    expect(openShare(b, b.units[0], false)).toBeGreaterThan(0)
+    expect(widestHole(b, b.units[0])).toBeGreaterThan(130)
+  })
+  it('壁を数えるときは、端に寄せられた分だけ狭くなる', () => {
+    const b = ring(1, 40)
+    b.units[0].x = -(d.rules.arenaRadius - 14)
+    b.units[1].x = b.units[0].x + 40
+    expect(openShare(b, b.units[0], true)).toBeLessThan(openShare(b, b.units[0], false))
   })
 })

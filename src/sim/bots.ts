@@ -2,11 +2,11 @@ import type { Battle } from './battle.ts'
 import type { Band, Form, GameData, Input, Unit } from './types.ts'
 import { BANDS, NO_INPUT } from './types.ts'
 import { Ai } from './ai.ts'
+import type { Brain } from './squad.ts'
 import { gapRange } from './data.ts'
-import { makeRng } from './math.ts'
+import { angleDiff, makeRng } from './math.ts'
 
-/** 単純な戦い方だけをする確認用の相手。ゲームには出ない。「これだけやれば勝てる」がないかを調べる */
-export interface Brain { think(b: Battle, me: Unit): Input }
+// 単純な戦い方だけをする確認用の相手。ゲームには出ない。「これだけやれば勝てる」がないかを調べる
 
 /** その距離帯の真ん中。'in' は密着 */
 function bandGoal(form: Form, band: Band | 'in'): number {
@@ -128,8 +128,11 @@ class Player implements Brain {
   private opened = -1
   private reeled = false
   private bigAt = -1
-  constructor(seed: number) {
+  private flank: boolean
+  /** flank: 密着して同じ向きに回り続け、背中に入るか、相手が空振りしたときだけ手を出す */
+  constructor(seed: number, flank = false) {
     this.rng = makeRng(seed)
+    this.flank = flank
     this.dir = this.rng() < 0.5 ? 1 : -1
   }
   private between(a: number, b: number): number { return a + this.rng() * (b - a) }
@@ -159,10 +162,10 @@ class Player implements Brain {
     }
     if (b.tick > this.turnAt) {
       this.turnAt = b.tick + this.between(30, 90)
-      if (this.rng() < 0.5) this.dir *= -1
+      if (this.rng() < 0.5 && !this.flank) this.dir *= -1
     }
-    const goal = bandGoal(b.form(me), b.form(me).best)
-    const side = gap > 60 ? 0.8 : b.tick < this.next - 6 ? 0.9 : 0.25
+    const goal = this.flank ? 8 : bandGoal(b.form(me), b.form(me).best)
+    const side = this.flank && gap < 70 ? 1.5 : gap > 60 ? 0.8 : b.tick < this.next - 6 ? 0.9 : 0.25
     const out = walk(me, foe, Math.abs(gap - goal) < 12 ? 0 : Math.sign(gap - goal), side * this.dir)
 
     const big = old.moveId && b.move(old.moveId).kind === 'big' ? b.move(old.moveId) : null
@@ -194,6 +197,9 @@ class Player implements Brain {
       this.bigAt = -1
       if (this.bigFits(b, me, gap)) return { ...out, big: true }
     }
+    const behind = Math.abs(angleDiff(foe.facing, Math.atan2(me.z - foe.z, me.x - foe.x))) > 1.5
+    const spent = old.moveId !== null && old.t > b.move(old.moveId).windup + 2
+    if (this.flank && !behind && !spent) return out
     if (b.tick >= this.next && a.type !== 'stun' && gap <= gapRange(b.move(b.currentMoves(me).normal), b.form(me).radius).max - 2) {
       out.normal = true
       this.next = b.tick + this.between(5, 10)
@@ -234,6 +240,8 @@ export const BOTS: Record<string, (data: GameData, seed: number) => Brain> = {
   // 下がりながら、技のボタンを2つとも同時に
   tap_pair: (_, s) => new Tapper(s, { hz: 9, angle: 155, keys: 'A' }),
   player: (_, s) => new Player(s),
+  /** 大きく遅い相手の背中へ回り込む人 */
+  flanker: (_, s) => new Player(s, true),
   /** 前へ歩きながら連打 */
   mash_in: (_, s) => new Masher(s, 'in'),
   /** 得意距離に立って連打 */

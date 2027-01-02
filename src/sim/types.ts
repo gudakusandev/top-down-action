@@ -41,7 +41,8 @@ export interface Form {
   size: string
   radius: number
   cost: number
-  stats: { hp: number; speed: number; power: number; regen: number }
+  /** turn: 向きを変える速さ(1秒あたりラジアン)。大きい型ほど遅く、背中に回られやすい */
+  stats: { hp: number; speed: number; power: number; regen: number; turn: number }
   best: Band
   worst: Band
   bands: Record<Band, number>
@@ -60,12 +61,21 @@ export interface Rules {
   bandMargin: number
   bufferTicks: number
   accel: number
-  turnRate: number
   /** ロック中の相手から真っすぐ離れるときの速さ(割合)。横移動は1 */
   backpedal: number
   energy: { max: number; start: number; minMult: number; maxMult: number }
-  stagger: { guardTicks: number; knockDecay: number }
+  /** size: 吹き飛ぶ距離に、撃つ側と受ける側の大きさの比の平方根を掛ける。その下限と上限 */
+  stagger: { guardTicks: number; knockDecay: number; size: { min: number; max: number } }
   dodge: { cost: number; ticks: number; invuln: number; recovery: number; distance: number; just: JustDodge }
+  /** ロック切り替えは、まず一番近い敵へ。この間にもう一度押すと、時計回りで次の敵へ移る */
+  lockCycleTicks: number
+  /** wait: 倒れてから次が出るまで / enter: 出てくる間。無敵で、何もできない */
+  relief: { wait: number; enter: number }
+  /** limits: 合計コストの上限(最初、終盤) / max: 編成の体数の上限 */
+  team: { limits: number[]; max: number }
+  /** 群れの動きの決まり。attackers: 同時に攻撃する数 / bigs: 同時に大技を構える数 / open: 必ず空けておく角度(度) / turn: 1体が前に居続ける長さ / packs: 選べる群れ */
+  swarm: { attackers: number; bigs: number; open: number; turn: number; packs: { name: string; team: string[] }[] }
+  /** 1対1の時間切れ。編成や群れでは、両方の合計の体数に応じて延ばす */
   maxTicks: number
 }
 
@@ -98,6 +108,8 @@ export interface AiProfile {
   wary: number
   /** 相手が大技をくり返すたびに、よける割合へ足す量(15秒で忘れる) */
   habit: number
+  /** 味方の大技の範囲に居るとき、歩いて離れる割合 */
+  mind: number
 }
 
 export interface GameData {
@@ -137,12 +149,16 @@ export type Action =
   | { type: 'dodge'; t: number; dx: number; dz: number; x0: number; z0: number; just: boolean }
   | { type: 'stun'; t: number; ticks: number }
   | { type: 'down'; t: number }
+  /** 次の1体が出てくる間。無敵で、何もできない */
+  | { type: 'enter'; t: number }
 
 export type Buffered = { button: 'move'; moveId: string; age: number } | { button: 'dodge'; age: number }
 
 export interface Unit {
   id: number
   team: number
+  /** その側で何番目に出た個体か。0から */
+  slot: number
   formId: string
   x: number
   z: number
@@ -158,6 +174,8 @@ export interface Unit {
   hp: number
   energy: number
   targetId: number
+  /** 最後にロック切り替えを押した時刻 */
+  lockTick: number
   band: Band
   outOfRange: boolean
   action: Action
@@ -193,6 +211,7 @@ export type SimEvent =
   | { type: 'denied'; unit: number; reason: 'energy' | 'worstBand'; button: 'big' | 'dodge' }
   | { type: 'band'; unit: number; band: Band }
   | { type: 'lock'; unit: number; target: number }
+  | { type: 'enter'; unit: number }
   | { type: 'end'; winner: number | null }
 
 export interface HitRecord { tick: number; from: number; to: number; moveId: string; damage: number }

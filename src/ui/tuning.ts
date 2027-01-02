@@ -30,6 +30,10 @@ const COMMON: (Row | Toggle)[] = [
   { path: 'rules.dodge.distance', label: '回避の距離', step: 4, min: 20, max: 140 },
   { path: 'rules.dodge.cost', label: '回避の気力', step: 1, min: 0, max: 60 },
   { path: 'rules.dodge.invuln', label: '回避で当たらない長さ', step: 1, min: 0, max: 30 },
+  { path: 'rules.relief.wait', label: '倒れてから次が出るまで(1/60秒)', step: 10, min: 0, max: 240 },
+  { path: 'rules.swarm.attackers', label: '群れで同時に攻めてくる数', step: 1, min: 1, max: 6 },
+  { path: 'rules.swarm.bigs', label: '群れで同時に大技を構える数', step: 1, min: 1, max: 6 },
+  { path: 'rules.swarm.open', label: '群れが空けておく角度(度)', step: 10, min: 0, max: 240 },
   { path: 'rules.energy.minMult', label: '気力0の威力(倍)', step: 0.05, min: 0.2, max: 1.5 },
   { path: 'rules.energy.maxMult', label: '気力満タンの威力(倍)', step: 0.05, min: 0.5, max: 2.5 },
 ]
@@ -37,8 +41,10 @@ const COMMON: (Row | Toggle)[] = [
 function formRows(id: string, f: Form): Row[] {
   const p = `forms.${id}`
   return [
-    { path: `${p}.stats.hp`, label: '体力', step: 5, min: 20, max: 400 },
+    { path: `${p}.cost`, label: 'コスト', step: 5, min: 5, max: 60 },
+    { path: `${p}.stats.hp`, label: '体力', step: 5, min: 20, max: 500 },
     { path: `${p}.stats.speed`, label: '移動の速さ', step: 4, min: 30, max: 260 },
+    { path: `${p}.stats.turn`, label: '振り向く速さ', step: 0.5, min: 0.5, max: 24 },
     { path: `${p}.stats.regen`, label: '気力の回復(毎秒)', step: 1, min: 0, max: 60 },
     ...BANDS.filter((b) => b !== 'far').map((b) => ({ path: `${p}.bands.${b}`, label: `「${text.bands[b]}」の外側の端`, step: 2, min: 10, max: f.bands.far - 10 })),
   ]

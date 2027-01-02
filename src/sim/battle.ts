@@ -1,10 +1,13 @@
-import type { Action, Band, Form, GameData, HitRecord, Input, Move, Shot, SimEvent, Unit } from './types.ts'
+import type { Action, Form, GameData, HitRecord, Input, Move, Shot, SimEvent, Unit } from './types.ts'
 import { NO_INPUT } from './types.ts'
 import { gapRange, longestReach, nextBand, plainBand, trueReach } from './data.ts'
-import { angleDiff, clamp, lerp } from './math.ts'
+import { TAU, angleDiff, clamp, lerp } from './math.ts'
 import { type Pose, shapeHits } from './shapes.ts'
 
 const DT = 1 / 60
+/** 次の1体が出る場所を探す細かさ */
+const RINGS = 8
+const SPOKES = 24
 
 export interface Entry { team: number; formId: string; x: number; z: number }
 
@@ -18,29 +21,41 @@ export class Battle {
   tick = 0
   over = false
   winner: number | null = null
+  /** まだ出ていない控え。team ごとに、出る順 */
+  reserves: string[][]
+  /** 次の1体が出るまでの残り。控えを待っていなければ0 */
+  relief: number[]
   private nextShot = 1
   private nextSerial = 1
 
-  constructor(data: GameData, entries: Entry[]) {
+  /** reserves: 場の個体が全員倒れたら、先頭から1体ずつ出る */
+  constructor(data: GameData, entries: Entry[], reserves: string[][] = []) {
     this.data = data
-    entries.forEach((e, i) => {
-      const form = data.forms[e.formId]
-      this.units.push({
-        id: i, team: e.team, formId: e.formId,
-        x: e.x, z: e.z, px: e.x, pz: e.z, vx: 0, vz: 0, kx: 0, kz: 0,
-        facing: 0, pfacing: 0,
-        hp: form.stats.hp, energy: data.rules.energy.start,
-        targetId: -1, band: 'far', outOfRange: false,
-        action: { type: 'idle' }, freeze: 0, staggerGuard: 0, buffer: null, engaged: false,
-      })
-    })
-    for (const u of this.units) {
-      const t = this.nearestEnemy(u)
-      if (!t) continue
-      u.targetId = t.id
-      u.facing = u.pfacing = Math.atan2(t.z - u.z, t.x - u.x)
-    }
+    this.reserves = [0, 1].map((t) => [...(reserves[t] ?? [])])
+    this.relief = [0, 0]
+    for (const e of entries) this.place(e)
+    for (const u of this.units) this.face(u)
     this.updateRanges(true)
+  }
+
+  private place(e: Entry): Unit {
+    const form = this.data.forms[e.formId]
+    const u: Unit = {
+      id: this.units.length, team: e.team, slot: this.units.filter((o) => o.team === e.team).length, formId: e.formId,
+      x: e.x, z: e.z, px: e.x, pz: e.z, vx: 0, vz: 0, kx: 0, kz: 0,
+      facing: 0, pfacing: 0,
+      hp: form.stats.hp, energy: this.data.rules.energy.start,
+      targetId: -1, lockTick: -Infinity, band: 'far', outOfRange: false,
+      action: { type: 'idle' }, freeze: 0, staggerGuard: 0, buffer: null, engaged: false,
+    }
+    this.units.push(u)
+    return u
+  }
+
+  private face(u: Unit): void {
+    const t = this.nearestEnemy(u)
+    if (t) u.targetId = t.id
+    u.facing = u.pfacing = t ? Math.atan2(t.z - u.z, t.x - u.x) : Math.atan2(-u.z, -u.x)
   }
 
   form(u: Unit): Form { return this.data.forms[u.formId] }
@@ -58,6 +73,16 @@ export class Battle {
     let best: Unit | null = null
     for (const o of this.enemies(u)) if (!best || this.gap(u, o) < this.gap(u, best)) best = o
     return best
+  }
+  /** その側の、いま見るべき1体。場に居る個体、居なければ最後に倒れた個体 */
+  lead(team: number): Unit {
+    const list = this.units.filter((u) => u.team === team)
+    return list.find((u) => u.hp > 0) ?? list[list.length - 1]
+  }
+  /** 吹き飛ぶ距離の倍率。小さい体の技は、大きい相手をあまり押せない */
+  knockScale(from: Form, to: Form): number {
+    const s = this.data.rules.stagger.size
+    return clamp(Math.sqrt(from.radius / to.radius), s.min, s.max)
   }
   /** いまボタンを押すと出る技 */
   currentMoves(u: Unit): { normal: string; big: string | null } { return this.form(u).moves[u.band] }
@@ -117,6 +142,7 @@ export class Battle {
     for (const u of this.units) this.keepInArena(u)
     this.updateRanges(false)
     this.regen()
+    this.relieve()
     this.checkEnd()
   }
 
@@ -133,7 +159,7 @@ export class Battle {
   }
 
   private readButtons(u: Unit, input: Input): void {
-    if (input.lock) this.cycleLock(u)
+    if (input.lock) this.switchLock(u)
     // 技は、押した瞬間の距離帯(=画面に出ている技)で確定する
     if (input.normal) u.buffer = { button: 'move', moveId: this.currentMoves(u).normal, age: 0 }
     if (input.big) {
@@ -148,13 +174,71 @@ export class Battle {
     }
   }
 
-  private cycleLock(u: Unit): void {
-    const list = this.enemies(u)
-    if (list.length === 0) return
-    const i = list.findIndex((o) => o.id === u.targetId)
-    u.targetId = list[(i + 1) % list.length].id
-    u.band = plainBand(this.form(u), this.gap(u, this.units[u.targetId]))
-    this.events.push({ type: 'lock', unit: u.id, target: u.targetId })
+  /** 1回目は一番近い敵へ。続けて押すか、もう一番近い敵を見ていれば、時計回りで次の敵へ */
+  private switchLock(u: Unit): void {
+    const near = this.nearestEnemy(u)
+    if (!near) return
+    const cur = this.target(u)
+    let next = near
+    if (cur && (cur === near || this.tick - u.lockTick <= this.data.rules.lockCycleTicks)) {
+      const from = Math.atan2(cur.z - u.z, cur.x - u.x)
+      let least = Infinity
+      for (const o of this.enemies(u)) {
+        if (o === cur) continue
+        const d = angleDiff(from, Math.atan2(o.z - u.z, o.x - u.x))
+        const turn = d > 0 ? d : d + TAU
+        if (turn < least) { least = turn; next = o }
+      }
+    }
+    u.lockTick = this.tick
+    u.targetId = next.id
+    u.band = plainBand(this.form(u), this.gap(u, next))
+    this.events.push({ type: 'lock', unit: u.id, target: next.id })
+  }
+
+  /** 場の個体が全員倒れた側は、少し間をおいて、控えの先頭が出る。勝ち残った側の体力と気力はそのまま */
+  private relieve(): void {
+    const ready: number[] = []
+    for (const team of [0, 1]) {
+      if (this.reserves[team].length === 0 || this.units.some((u) => u.team === team && u.hp > 0)) continue
+      if (this.relief[team] === 0) this.relief[team] = this.data.rules.relief.wait
+      else if (--this.relief[team] === 0) ready.push(team)
+    }
+    // 同時に出るときは、場所を決めてから並べる。番号の若い方が有利にならないように
+    const spots = ready.map((team) => {
+      const formId = this.reserves[team].shift()!
+      return { team, formId, ...this.spot(team, this.data.forms[formId]) }
+    })
+    const fresh = spots.map((s) => this.place(s))
+    for (const u of fresh) {
+      u.action = { type: 'enter', t: 0 }
+      this.face(u)
+      this.events.push({ type: 'enter', unit: u.id })
+    }
+    if (fresh.length) this.updateRanges(false)
+  }
+
+  /** 次の1体が出る場所。一番近い敵と、始めと同じだけ離れた所のうち、倒れた場所に近い方 */
+  private spot(team: number, form: Form): { x: number; z: number } {
+    const { startGap, arenaRadius } = this.data.rules
+    const foes = this.units.filter((u) => u.team !== team && u.hp > 0)
+    const side = team === 0 ? -1 : 1
+    if (foes.length === 0) return { x: side * (startGap / 2 + form.radius), z: 0 }
+    const fell = this.lead(team)
+    const lim = arenaRadius - form.radius
+    let best = { x: 0, z: 0 }
+    let top = -Infinity
+    for (let r = 0; r <= RINGS; r++) {
+      for (let i = 0; i < SPOKES; i++) {
+        const a = (i / SPOKES) * TAU
+        const x = (Math.cos(a) * lim * r) / RINGS
+        const z = (Math.sin(a) * lim * r) / RINGS
+        const near = Math.min(...foes.map((o) => Math.hypot(o.x - x, o.z - z) - this.form(o).radius - form.radius))
+        const score = -Math.abs(near - startGap) - 0.05 * Math.hypot(fell.x - x, fell.z - z)
+        if (score > top + 1e-9) { top = score; best = { x, z } }
+      }
+    }
+    return best
   }
 
   private advance(u: Unit, input: Input): void {
@@ -182,9 +266,8 @@ export class Battle {
         const m = this.move(a.moveId)
         moveScale = m.moveScale
         if (!a.aimed && a.t >= m.windup - m.aimLock) {
-          // 固める直前に相手の方を向ききる
-          const t = this.target(u)
-          if (t) u.facing = Math.atan2(t.z - u.z, t.x - u.x)
+          // 固める直前に、もう一度だけ相手の方へ向く。一度に向ききれる角度は型の速さまで
+          this.turn(u, input)
           const aim = this.computeAim(u, m)
           a.aimed = true
           a.aimX = aim.x
@@ -228,6 +311,10 @@ export class Battle {
         turning = false
         if (++a.t >= a.ticks) { u.action = { type: 'idle' }; u.staggerGuard = this.data.rules.stagger.guardTicks }
         break
+      case 'enter':
+        moveScale = 0
+        if (++a.t >= this.data.rules.relief.enter) u.action = { type: 'idle' }
+        break
       case 'down':
         return
     }
@@ -249,12 +336,16 @@ export class Battle {
     u.z += u.vz * DT
     this.applyKnock(u)
 
-    if (turning) {
-      const t = this.target(u)
-      const want = t ? Math.atan2(t.z - u.z, t.x - u.x) : len > 0.1 ? Math.atan2(input.mz, input.mx) : u.facing
-      const max = this.data.rules.turnRate * DT
-      u.facing += clamp(angleDiff(u.facing, want), -max, max)
-    }
+    if (turning) this.turn(u, input)
+  }
+
+  /** ロック中の相手の方へ、型の速さで向きを変える。相手が居なければ、歩く向きへ */
+  private turn(u: Unit, input: Input): void {
+    const t = this.target(u)
+    const walking = Math.hypot(input.mx, input.mz) > 0.1
+    const want = t ? Math.atan2(t.z - u.z, t.x - u.x) : walking ? Math.atan2(input.mz, input.mx) : u.facing
+    const max = this.form(u).stats.turn * DT
+    u.facing += clamp(angleDiff(u.facing, want), -max, max)
   }
 
   /** 相手から離れる向きほど遅い。逃げながら撃つだけの戦い方に、追いつけるように */
@@ -313,7 +404,7 @@ export class Battle {
   }
 
   invulnerable(u: Unit): boolean {
-    return u.action.type === 'dodge' && u.action.t <= this.data.rules.dodge.invuln
+    return u.action.type === 'enter' || (u.action.type === 'dodge' && u.action.t <= this.data.rules.dodge.invuln)
   }
 
   /**
@@ -411,7 +502,7 @@ export class Battle {
     to.hp = Math.max(0, to.hp - damage)
     // 大技は、向きと範囲が固まった後は止まらない。描いた危険色の場所に必ず出る
     const steady = this.committed(to)
-    const k = steady ? 0 : m.knock * (1 - this.data.rules.stagger.knockDecay)
+    const k = steady ? 0 : m.knock * this.knockScale(this.form(from), this.form(to)) * (1 - this.data.rules.stagger.knockDecay)
     to.kx += dx * k
     to.kz += dz * k
     to.freeze = Math.max(to.freeze, m.hitstop)
@@ -487,21 +578,10 @@ export class Battle {
   }
 
   private checkEnd(): void {
-    const alive = new Set(this.units.filter((u) => u.hp > 0).map((u) => u.team))
-    if (alive.size > 1) return
+    const alive = [0, 1].filter((t) => this.reserves[t].length > 0 || this.units.some((u) => u.team === t && u.hp > 0))
+    if (alive.length > 1) return
     this.over = true
-    this.winner = alive.size === 1 ? [...alive][0] : null
+    this.winner = alive[0] ?? null
     this.events.push({ type: 'end', winner: this.winner })
   }
 }
-
-/** 1対1を左右に並べて始める */
-export function duel(data: GameData, a: string, b: string, gap = data.rules.startGap): Battle {
-  const d = gap + data.forms[a].radius + data.forms[b].radius
-  return new Battle(data, [
-    { team: 0, formId: a, x: -d / 2, z: 0 },
-    { team: 1, formId: b, x: d / 2, z: 0 },
-  ])
-}
-
-export type { Band }

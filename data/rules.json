@@ -6,10 +6,22 @@
   "bandMargin": 6,
   "bufferTicks": 6,
   "accel": 900,
-  "turnRate": 14,
   "backpedal": 0.55,
   "energy": { "max": 100, "start": 100, "minMult": 0.8, "maxMult": 1.25 },
-  "stagger": { "guardTicks": 28, "knockDecay": 0.8 },
+  "stagger": { "guardTicks": 28, "knockDecay": 0.8, "size": { "min": 0.4, "max": 1.4 } },
   "dodge": { "cost": 24, "ticks": 13, "invuln": 10, "recovery": 8, "distance": 66, "just": { "on": true, "ticks": 8, "energy": 18 } },
+  "lockCycleTicks": 90,
+  "relief": { "wait": 50, "enter": 34 },
+  "team": { "limits": [60, 90], "max": 6 },
+  "swarm": {
+    "attackers": 2, "bigs": 1, "open": 120, "turn": 180,
+    "packs": [
+      { "name": "小さな群れ", "team": ["test_small", "test_small"] },
+      { "name": "小型3体", "team": ["test_small", "test_small", "test_small"] },
+      { "name": "小型5体", "team": ["test_small", "test_small", "test_small", "test_small", "test_small"] },
+      { "name": "遠距離と小型2体", "team": ["test_far", "test_small", "test_small"] },
+      { "name": "巨大と小型3体", "team": ["test_huge", "test_small", "test_small", "test_small"] }
+    ]
+  },
   "maxTicks": 5400
 }

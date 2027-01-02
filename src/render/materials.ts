@@ -12,12 +12,33 @@ const LIGHT = new THREE.Vector3(-0.5, 0.72, 0.48).normalize()
 
 export type Ramp = readonly string[]
 
+const HOLES = 4
+/** 透かす場所 [画素x, 画素y, 半径]。大きい体の後ろに隠れた相手を見せる */
+export class Holes {
+  list = Array.from({ length: HOLES }, () => new THREE.Vector3())
+  private n = 0
+  clear(): void { this.n = 0; for (const h of this.list) h.z = 0 }
+  add(x: number, y: number, r: number): void { if (this.n < HOLES) this.list[this.n++].set(x, y, r) }
+}
+// 中ほどは1画素おきより粗く抜き、縁へ向かって閉じる
+const HOLE_GLSL = `uniform vec3 holes[${HOLES}];
+        bool holed(){
+          vec2 c = mod(floor(gl_FragCoord.xy), 2.0);
+          for (int i = 0; i < ${HOLES}; i++) {
+            float d = distance(gl_FragCoord.xy, holes[i].xy);
+            if (d < holes[i].z * 0.78 && c.x + c.y > 0.5) return true;
+            if (d < holes[i].z && mod(c.x + c.y, 2.0) > 0.5) return true;
+          }
+          return false;
+        }`
+
 /** 陰影を3段に区切る材質。5色のうち使う3色を、level(0〜2)で明るい側へずらす */
 export class Toon extends THREE.ShaderMaterial {
   private ramp: THREE.Color[]
-  constructor(ramp: Ramp) {
+  constructor(ramp: Ramp, holes: Holes) {
     super({
       uniforms: {
+        holes: { value: holes.list },
         cols: { value: [new THREE.Color(), new THREE.Color(), new THREE.Color()] },
         light: { value: LIGHT },
         tint: { value: new THREE.Color() },
@@ -28,7 +49,9 @@ export class Toon extends THREE.ShaderMaterial {
         void main(){ vN = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       // fade は画素の間引き。半透明にせず、粗い絵のまま薄くする
       fragmentShader: `uniform vec3 cols[3]; uniform vec3 light; uniform vec3 tint; uniform float tintAmount; uniform float fade; varying vec3 vN;
+        ${HOLE_GLSL}
         void main(){
+          if (holed()) discard;
           vec2 c = mod(floor(gl_FragCoord.xy), 2.0);
           float th = (c.x + c.y * 2.0 - 2.0 * c.x * c.y * 1.0) * 0.25 + 0.125;
           if (fade > th) discard;
@@ -53,10 +76,10 @@ export class Toon extends THREE.ShaderMaterial {
 
 /** 裏面を少し膨らませて描く輪郭線。1単位 = 1画素 */
 export class Outline extends THREE.ShaderMaterial {
-  constructor() {
+  constructor(holes: Holes) {
     super({
       side: THREE.BackSide,
-      uniforms: { col: { value: new THREE.Color() }, width: { value: 1.2 } },
+      uniforms: { holes: { value: holes.list }, col: { value: new THREE.Color() }, width: { value: 1.2 } },
       vertexShader: `uniform float width;
         void main(){
           vec4 p = modelViewMatrix * vec4(position, 1.0);
@@ -64,7 +87,9 @@ export class Outline extends THREE.ShaderMaterial {
           p.z -= 5.0;
           gl_Position = projectionMatrix * p;
         }`,
-      fragmentShader: `uniform vec3 col; void main(){ gl_FragColor = vec4(col, 1.0); }`,
+      fragmentShader: `uniform vec3 col;
+        ${HOLE_GLSL}
+        void main(){ if (holed()) discard; gl_FragColor = vec4(col, 1.0); }`,
     })
   }
   set(c: THREE.Color, width: number): void {

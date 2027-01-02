@@ -30,6 +30,15 @@ body { position: fixed; inset: 0; }
 .hp b { background: var(--text); }
 .en i { background: var(--text); }
 .en.stopped i { opacity: .4; }
+.mark { display: inline-block; flex: none; width: .95em; height: .95em; border-radius: 50%; background: var(--c1); border: 2px solid var(--c2); vertical-align: -.12em; }
+.mark.small { width: .65em; height: .65em; border-width: 1.5px; }
+.mark.huge { width: 1.45em; height: 1.2em; border-radius: 50% 50% 40% 40%; }
+.rest { display: flex; align-items: center; gap: 4px; min-height: 1.3em; margin-top: 4px; }
+.foe .rest { flex-direction: row-reverse; }
+.rest .out { box-shadow: 0 0 0 1.5px var(--team); }
+.call { position: absolute; left: 50%; top: calc(58px * var(--k)); transform: translateX(-50%); padding: 2px 14px; border-radius: 99px; background: rgb(10 14 19 / .8); font-size: 1.15em; font-weight: 700; white-space: nowrap; }
+.call.self { color: var(--ally); } .call.foe { color: var(--enemy); }
+.arrow.danger::after { border-left-color: #ff3d6e; scale: 1.25; }
 .arrow { display: none; position: absolute; left: 0; top: 0; width: 0; height: 0; }
 .arrow::after { content: ""; position: absolute; left: -8px; top: -10px; border: 10px solid transparent; border-left: 16px solid var(--enemy); border-right: 0; }
 
@@ -76,6 +85,39 @@ body { position: fixed; inset: 0; }
 .menu h2 small { font-size: 14px; color: var(--soft); margin-left: 12px; font-weight: 400; }
 .menu .sub { color: var(--soft); font-size: 13px; margin-bottom: 2px; }
 .pick { display: grid; grid-template-columns: 90px 360px; align-items: center; gap: 12px; font-size: 14px; color: var(--soft); }
+.menu.top header { display: flex; align-items: center; gap: 28px; }
+.menu.duel header .seg { width: 300px; }
+.menu.team, .menu.swarm { gap: 6px; padding-block: 8px; background: rgb(10 14 19 / .86); }
+.team header, .swarm header { width: min(680px, 100%); }
+.menu.top.team header, .menu.top.swarm header { gap: 8px; }
+.team header h1, .swarm header h1 { margin-right: 10px; }
+.menu.team h1, .menu.swarm h1 { font-size: 24px; }
+.team .pick, .swarm .pick { grid-template-columns: 84px minmax(0, 1fr) auto auto; width: min(680px, 100%); gap: 10px; }
+.slots { display: flex; gap: 6px; align-items: center; min-height: 44px; overflow-x: auto; }
+.slots .empty { font-size: 14px; }
+.panel .slot { display: flex; align-items: center; gap: 5px; padding: 0 9px; font-size: 13px; flex: none; border-color: var(--ally); }
+.slot small { color: var(--ally); font-weight: 700; }
+.chip { display: flex; align-items: center; gap: 5px; color: var(--text); font-size: 14px; white-space: nowrap; margin-right: 8px; }
+.sum { color: var(--soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sum b { color: var(--text); font-size: 18px; }
+.sum.over, .sum.over b { color: var(--enemy); }
+.num { color: var(--text); white-space: nowrap; }
+.pick span > small { display: block; font-size: 11px; }
+.limit { display: flex; align-items: center; gap: 8px; }
+.limit .seg { width: 108px; }
+.top header .seg { flex: 1; }
+.pick > .main { margin-left: 6px; }
+.panel .add button { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.add small { color: var(--soft); font-size: 13px; }
+.seg .mark { margin: 0 1.5px; }
+.many .tallies { width: min(680px, 100%); }
+.menu.many { gap: 5px; padding-block: 8px; background: rgb(10 14 19 / .88); }
+.roster { flex: 1; list-style: none; padding: 0; font-size: 12.5px; }
+.roster li { display: grid; grid-template-columns: 1.7em 4.6em 5em 1fr; white-space: nowrap; align-items: center; line-height: 1.5; }
+.roster.self { --team: var(--ally); } .roster.foe { --team: var(--enemy); }
+.roster span { color: var(--team); }
+.roster .gone span { opacity: .6; }
+.roster small { color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .seg { display: flex; gap: 6px; }
 .seg button { flex: 1; padding: 0 6px; }
 .acts { display: flex; gap: 10px; margin-top: 6px; }
