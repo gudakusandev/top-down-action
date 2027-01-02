@@ -35,7 +35,9 @@ function styleOf(m: Move): Motion['style'] {
 export class Body {
   group = new THREE.Group()
   private inner = new THREE.Group()
-  private contact: THREE.Mesh
+  private contact: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>
+  private shadow: CastShadow | null
+  private dark: { cast: number; contact: number }
   private kit: Kit
   private figure: Figure
   private outline: Outline
@@ -59,12 +61,14 @@ export class Body {
     this.outline = new Outline(this.holes)
     const { slant, cast, contact } = look.shadow
     const species = look.palette.species as Record<string, string[]>
+    this.dark = { cast, contact }
+    this.shadow = cast > 0 ? new CastShadow(marks.ink, cast, slant) : null
     this.contact = new THREE.Mesh(new THREE.CircleGeometry(form.radius * 0.95, 24), overlay(marks.ink, contact))
     this.contact.rotation.x = -Math.PI / 2
     this.contact.renderOrder = 1
     this.contact.visible = contact > 0
     this.group.add(this.contact, this.inner)
-    this.kit = new Kit(this.inner, (ramp) => look.skin(ramp, this.holes), species[form.look.main], species[form.look.sub], marks.ink, this.outline, cast > 0 ? new CastShadow(marks.ink, cast, slant) : null)
+    this.kit = new Kit(this.inner, (ramp) => look.skin(ramp, this.holes), species[form.look.main], species[form.look.sub], marks.ink, this.outline, this.shadow)
     this.figure = look.figure(form, this.kit)
   }
 
@@ -163,14 +167,18 @@ export class Body {
     const a = u.action
     const big = a.type === 'move' && move(a.moveId).kind === 'big' && a.t <= move(a.moveId).windup
     const pulse = big ? 0.5 + 0.5 * Math.sin(this.time * (a.aimed ? 50 : 20)) : 0
+    // 倒れた体が消えるときは、影も一緒に薄くする
+    const gone = a.type === 'down' ? clamp((a.t - 30) / 40, 0, 1) : 0
+    const soft = Math.min(1, 1 / this.reach) // 大きい体は、光る面が広いので弱める
     for (const m of this.kit.skins) {
       m.level(this.level)
-      if (this.flash > 0) m.tint(this.marks.text, 0.85 * Math.min(1, 1 / this.reach)) // 大きい体は、光る面が広いので弱める
-      else m.tint(this.marks.danger, pulse * 0.45)
-      m.fade = a.type === 'down' ? clamp((a.t - 30) / 40, 0, 1) : a.type === 'dodge' && a.t <= 10 ? 0.3 : 0
+      if (this.flash > 0) m.tint(this.marks.text, 0.85 * soft)
+      else m.tint(this.marks.danger, pulse * 0.45 * soft)
+      m.fade = gone > 0 ? gone : a.type === 'dodge' && a.t <= 10 ? 0.3 : 0
     }
-    const gone = a.type === 'down' && a.t > 70
-    this.group.visible = !gone
+    this.contact.material.opacity = this.dark.contact * (1 - gone)
+    if (this.shadow) this.shadow.uniforms.opacity.value = this.dark.cast * (1 - gone)
+    this.group.visible = gone < 1
     this.outline.set(big ? this.marks.danger : team, line)
     this.outline.visible = !(a.type === 'down' && a.t > 30)
   }

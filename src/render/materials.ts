@@ -123,7 +123,7 @@ export class CastShadow extends THREE.ShaderMaterial {
       uniforms: {
         col: { value: c.clone() }, opacity: { value: opacity },
         slant: { value: Array.isArray(slant) ? new THREE.Vector2(...slant) : new THREE.Vector2() },
-        lamp: { value: Array.isArray(slant) ? new THREE.Vector4() : new THREE.Vector4(...slant.lamp.toArray(), slant.max) },
+        lamp: { value: Array.isArray(slant) ? new THREE.Vector4(0, 0, 0, 0) : new THREE.Vector4(...slant.lamp.toArray(), slant.max) },
       },
       vertexShader: `uniform vec2 slant; uniform vec4 lamp;
         void main(){

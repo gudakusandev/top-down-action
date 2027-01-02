@@ -399,7 +399,7 @@ export class View {
       l.position.set(x, 0, z)
       l.rotation.y = -dir
       l.scale.setScalar(edgeOf(band))
-      l.material.opacity = now ? (u.outOfRange ? 0.55 : 1) : ours ? 0.3 : 0.2
+      l.material.opacity = now ? (u.outOfRange ? 0.55 : 1) : 0.3
     })
     // 大技が本当に届く所の、短い太い印。撃てる気力があるときだけ、自分の分を出す
     const bigId = form.moves[u.band].big

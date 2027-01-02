@@ -16,13 +16,16 @@ const browser = await chromium.launch()
 const url = (q) => `file://${resolve('dist/index.html')}?${q}`
 const ctx = await browser.newContext({ ...devices['iPhone 15 landscape'] })
 const errors = []
-await Promise.all(names.map(async (n) => {
+const shoot = async (n) => {
   const page = await ctx.newPage()
   page.on('pageerror', (e) => errors.push(`${n}: ${e}`))
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`${n}: ${m.text()}`) })
   await page.goto(url(`scene=${n}${look ? `&look=${look}` : ''}`))
   await page.waitForTimeout(400)
   await page.screenshot({ path: `${out}/${n}.png` })
-}))
+  await page.close()
+}
+// 一度に開くのは4枚まで。全部を同時に開くと、込んでいるときに時間切れになる
+for (let i = 0; i < names.length; i += 4) await Promise.all(names.slice(i, i + 4).map(shoot))
 await browser.close()
 if (errors.length) { console.error(errors.join('\n')); process.exitCode = 1 } else console.log(`${names.length}枚 → ${out}`)

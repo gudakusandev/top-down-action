@@ -48,6 +48,7 @@ body { position: fixed; inset: 0; }
 
 /* 段階4の間だけ置く、画風の切り替え */
 .lookbtn { position: absolute; left: 50%; top: calc(44px * var(--k)); transform: translateX(-50%); min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--text); font: inherit; font-size: calc(11px * var(--k)); white-space: nowrap; z-index: 3; opacity: .8; }
+body:has(.call:not([hidden])) .lookbtn { visibility: hidden; }
 .lookbtn b { border-bottom: 1px solid var(--soft); padding-bottom: 1px; }
 
 .stick { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: .35; }
