@@ -11,8 +11,8 @@ export interface Lamp { id: string; x: number; z: number }
 export interface Gate extends Patch { id: string; need: string }
 /** 水を越えて渡れる所。need の種なら渡れる */
 export interface Crossing { id: string; need: string; a: { x: number; z: number }; b: { x: number; z: number } }
-/** 月の光が届かない所。lamp を灯せば明るくなる */
-export interface Dark { id: string; x0: number; z0: number; x1: number; z1: number; lamp: string }
+/** 月の光が届かない所。lamp を灯せば明るくなる。sight: 宿る体のメインの種ごとの、まわりが見える広さ */
+export interface Dark { id: string; x0: number; z0: number; x1: number; z1: number; lamp: string; sight: Record<string, number> }
 export interface Pickup { id: string; x: number; z: number; species: string }
 /** 野生の居る所。x, z は居場所で、戦場の中心でもある。level は動きの巧みさ(data/ai.json) */
 export interface Spot { id: string; x: number; z: number; level: string; team: { form: string; swaps?: Swap[] }[]; rare?: boolean }
@@ -32,6 +32,8 @@ export interface Region {
   land: Patch[]
   /** 飛び石。見た目だけ */
   steps: { x: number; z: number; r: number }[]
+  /** 飛び石の道の折れ線。見た目だけ */
+  paths: [number, number][][]
   gates: Gate[]
   crossings: Crossing[]
   darks: Dark[]

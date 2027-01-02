@@ -54,15 +54,19 @@ export function leafSpots(R: number): [number, number, number][] {
   return Array.from({ length: layout.leaves.count }, () => { const a = rng() * Math.PI * 2; const r = Math.sqrt(rng()) * R * 1.25; return [Math.cos(a) * r, Math.sin(a) * r, rng() * Math.PI * 2] })
 }
 
-/** 地面のシェーダーで使う道具。p は地面の [x, z]。模様は画素の格子にそろえて作る */
-const SOIL_GLSL = `
-  const float ROW = ${ROW.toFixed(5)};
-  uniform vec4 stone[${STONES.length}]; uniform float stoneRot[${STONES.length}];
+/** むら模様と、画素の格子。ROW を先に決めておく */
+export const NOISE_GLSL = `
   float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
   float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
     return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
   // n画素角の格子にそろえた場所
-  vec2 snap(vec2 p, float n){ vec2 s = vec2(n, n * ROW); return (floor(p / s) + 0.5) * s; }
+  vec2 snap(vec2 p, float n){ vec2 s = vec2(n, n * ROW); return (floor(p / s) + 0.5) * s; }`
+
+/** 地面のシェーダーで使う道具。p は地面の [x, z]。模様は画素の格子にそろえて作る */
+const SOIL_GLSL = `
+  const float ROW = ${ROW.toFixed(5)};
+  uniform vec4 stone[${STONES.length}]; uniform float stoneRot[${STONES.length}];
+  ${NOISE_GLSL}
   // いちばん近い飛び石の、縁からの距離(中が負)と番号
   vec2 stoneAt(vec2 p){
     vec2 best = vec2(1e4, -1.0);

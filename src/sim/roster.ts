@@ -152,6 +152,8 @@ export class Keeper {
   get weight(): number { return this.party.reduce((s, y) => s + this.base(y).cost, 0) }
   /** 見た目の古び具合。0から */
   worn(y: Yomori): number { return this.growth.worn.filter((n) => y.fights >= n).length }
+  /** data.forms の番号から。野生なら 0 */
+  wornOf(id: string): number { const y = this.roster.yomori.find((o) => o.id === id); return y ? this.worn(y) : 0 }
 
   /** その型を、いま生み出せない理由 */
   short(formId: string): string | null {

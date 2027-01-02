@@ -64,7 +64,7 @@ class Mark {
   front: Strip
   edge: Edge
   over: Strip
-  constructor(scene: THREE.Scene, c: Marks) {
+  constructor(scene: THREE.Object3D, c: Marks) {
     this.area = new Strip(overlay(c.danger, 0.3), 6)
     this.fill = new Strip(overlay(c.danger, 0.5), 7)
     this.front = new Strip(overlay(c.text, 0.8), 8.2)
@@ -79,9 +79,9 @@ class Mark {
 /** 地面の危険色。相手の範囲は、自分の体に当たる少し前に満ちて、縁が白く光る。その瞬間に回避を押せば、見切りになる */
 export class DangerMarks {
   marks: Mark[] = []
-  private scene: THREE.Scene
+  private scene: THREE.Object3D
   private colors: Marks
-  constructor(scene: THREE.Scene, colors: Marks) { this.scene = scene; this.colors = colors }
+  constructor(scene: THREE.Object3D, colors: Marks) { this.scene = scene; this.colors = colors }
 
   update(b: Battle, self: Unit): void {
     const list = zones(b)

@@ -73,10 +73,42 @@ function formScene(game: Game, name: string): Scene | null {
   return { self: 'togegaki', foe: id, gap, energy: [80, 100], ticks, act: (t) => [{}, t === 20 ? { [when === 'act' ? 'normal' : 'big']: true } : {}] }
 }
 
+/** 地域の場面。x, z: 立つ所 / form: 宿る型 / lit: 灯した灯籠 / gone: 取り除いた物 / walk: 歩かせる入力 / fight: 挑む相手。ticks は、挑んだ後の長さ */
+interface Place { x: number; z: number; form?: string; lit?: string[]; gone?: string[]; ticks?: number; walk?: (t: number) => Partial<Input>; fight?: string }
+export const PLACES: Record<string, Place> = {
+  f_start: { x: 330, z: 640 },
+  f_lantern: { x: 312, z: 586, lit: ['front'] },
+  f_wild: { x: 560, z: 590 },
+  f_pond: { x: 1000, z: 640, lit: ['pond'] },
+  f_vine: { x: 1060, z: 628, form: 'shigeri', lit: ['pond'], ticks: 26, walk: (t) => ({ normal: t === 4 }) },
+  f_pots: { x: 360, z: 250 },
+  f_gate: { x: 450, z: 190 },
+  f_east: { x: 1540, z: 640, lit: ['back'] },
+  f_dark: { x: 1740, z: 300 },
+  f_moon: { x: 1740, z: 300, form: 'mochizuki' },
+  f_lit: { x: 1860, z: 190, lit: ['lamp'] },
+  f_bamboo: { x: 1440, z: 800 },
+  f_wall: { x: 470, z: 90, gone: ['boulder'] },
+  f_meet: { x: 600, z: 590, fight: 'wing', ticks: 20 },
+  f_fight: { x: 1260, z: 340, form: 'togegaki', fight: 'roller', ticks: 90 },
+  f_fight_dark: { x: 1760, z: 320, form: 'togegaki', fight: 'under', ticks: 90 },
+  f_fight_pond: { x: 1000, z: 300, form: 'hagureboshi', fight: 'full', ticks: 110 },
+}
+
+function runPlace(game: Game, s: Place): void {
+  const f = game.visit({ x: s.x, z: s.z, form: s.form, lit: s.lit ?? [], gone: s.gone ?? [] })
+  const go = (input: Partial<Input>): void => game.tickField({ ...NO_INPUT, ...input })
+  for (let t = 0; t < 30; t++) { go({}); game.draw(1, 1 / 60) }
+  if (s.fight) f.challenge(s.fight)
+  for (let t = 0; t < (s.ticks ?? 40); t++) { go(s.walk?.(t) ?? {}); game.draw(1, 1 / 60) }
+  game.draw(1, 0)
+}
+
 export function runScene(game: Game, name: string): void {
+  Math.random = makeRng(7)
+  if (PLACES[name]) { runPlace(game, PLACES[name]); return }
   const s = SCENES[name] ?? formScene(game, name)
   if (!s) return
-  Math.random = makeRng(7)
   const [self, foe] = [[s.self].flat(), [s.foe].flat()]
   const b = s.swarm ? swarmBattle(game.data, self, foe) : teamBattle(game.data, self, foe, s.gap)
   b.units.forEach((u, i) => {

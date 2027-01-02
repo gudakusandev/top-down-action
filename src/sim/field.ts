@@ -148,6 +148,8 @@ export class Field {
   /** いま画面に出す場 */
   get battle(): Battle { return this.fight ?? this.walk }
   get clock(): number { return this.progress.clock }
+  /** 歩く場の個体の番号から、どこの野生か。自分なら null */
+  spotOf(unit: number): Spot | null { return this.who[unit - 1]?.wild.spot ?? null }
 
   /** 手元の個体や、居る野生が変わったら、歩く場を組み直す */
   assemble(): void {

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 
 /** 灯籠など、置かれた灯りの数の上限。最後の1つは、火種が連れて歩く灯り */
-const POSTS = 4
+export const POSTS = 4
 const LAMPS = POSTS + 1
 /** 石灯籠の火が届く広さ。距離の2乗がこれと同じ所で、明るさが半分になる */
 export const WIDE = 31000
@@ -36,7 +36,9 @@ export const LIGHTS = new Lights()
 
 /** 火の明るさ。地面、庭、体で同じ減り方にして、1つの光に見せる */
 export const LIGHT_GLSL = `
-  uniform vec4 lamps[${LAMPS}]; uniform float wide[${LAMPS}];
+  #define LAMPS ${LAMPS}
+  #define POSTS ${POSTS}
+  uniform vec4 lamps[LAMPS]; uniform float wide[LAMPS];
   // 月は右の奥の低い空。灯りと反対側の縁だけを、弱く起こす
   const vec3 MOON = vec3(0.56, 0.58, -0.59);
   // light で選んだ灯り。post は、灯籠など置かれた灯りなら 1
@@ -46,16 +48,16 @@ export const LIGHT_GLSL = `
   // その場所をいちばん明るく照らす灯りを選ぶ
   void light(vec2 p){
     float most = -1.0;
-    for (int i = 0; i < ${LAMPS}; i++) {
+    for (int i = 0; i < LAMPS; i++) {
       vec2 o = lamps[i].xz - p; float g = lamps[i].w / (1.0 + dot(o, o) / wide[i]);
-      if (g > most) { most = g; flame = lamps[i]; span = wide[i]; post = i < ${POSTS} ? 1.0 : 0.0; }
+      if (g > most) { most = g; flame = lamps[i]; span = wide[i]; post = i < POSTS ? 1.0 : 0.0; }
     }
   }
   // 近くの灯りを、届く明るさで重みをつけて1つにまとめた灯り。xyz: 場所 / w: 届いた明るさ。
   // 体や影の向きに使う。1つを選ぶと、境目をまたいだ時に向きが急に変わる
   vec4 mixed(vec2 p){
     vec3 at = vec3(0.0); float sum = 1e-20, most = 0.0;
-    for (int i = 0; i < ${LAMPS}; i++) {
+    for (int i = 0; i < LAMPS; i++) {
       vec2 o = lamps[i].xz - p; float g = lamps[i].w / (1.0 + dot(o, o) / wide[i]), k = g * g * g; k *= k;
       at += lamps[i].xyz * k; sum += k; most = max(most, g);
     }

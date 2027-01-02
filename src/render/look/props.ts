@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { PropKind } from '../garden.ts'
-import { LIGHT_GLSL, LIGHTS } from '../lights.ts'
+import { FLAME_Y, LIGHT_GLSL, LIGHTS } from '../lights.ts'
 import { color } from '../materials.ts'
 import type { Palette } from './look.ts'
 import { ball, blade, place, prism } from './shapes.ts'
@@ -14,14 +14,26 @@ export const STEP_GLSL = `
   // 火袋の6本の柱が、地面に落とす淡い影
   float bars(vec2 away){ return smoothstep(0.74, 0.96, abs(fract(atan(away.y, away.x) / 1.0472 + 0.248) - 0.5) * 2.0); }`
 
+/** 庭の物の材質の、場所ごとの違い。地域では、戦場の外を暗くし、後ろに隠れた体を透かす */
+export interface Setting {
+  uniforms: Record<string, THREE.IUniform>
+  /** 頂点の側に足す、宣言と式 */
+  vary: string
+  pass: string
+  /** 画素の側の道具と、捨てるか(bool gone())、明るさの足し引き(float shade()) */
+  head: string
+}
+const PLAIN: Setting = { uniforms: {}, vary: '', pass: '', head: 'bool gone(){ return false; } float shade(){ return 0.0; }' }
+
 /** 庭の物の材質。地面と同じ火の明るさから、背景8色の番号を決める */
-export function gardenMaterial(p: Palette, time: THREE.IUniform): THREE.ShaderMaterial {
+export function gardenMaterial(p: Palette, time: THREE.IUniform, at: Setting = PLAIN): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     // 最後の2色は、月明かりの藍
-    uniforms: { ...LIGHTS.uniforms, time, g: { value: [...p.ground, p.species.stone[0], p.species.stone[1]].map(color) } },
-    vertexShader: `attribute float tone; attribute float sway; varying vec3 vN; varying vec3 vW; varying float vT; uniform float time;
+    uniforms: { ...LIGHTS.uniforms, ...at.uniforms, time, g: { value: [...p.ground, p.species.stone[0], p.species.stone[1]].map(color) } },
+    vertexShader: `attribute float tone; attribute float sway; varying vec3 vN; varying vec3 vW; varying float vT; uniform float time; ${at.vary}
       void main(){
+        ${at.pass}
         vec3 w = position; vN = normal; vT = tone;
         // 細かなゆれの上に、左から右へ渡る風の波を重ねる。波の通る所は草がなびき、穂先がひとつ明るむ
         float gust = pow(0.5 + 0.5 * sin(w.x * 0.017 + w.z * 0.009 - time * 1.25), 3.0);
@@ -29,17 +41,26 @@ export function gardenMaterial(p: Palette, time: THREE.IUniform): THREE.ShaderMa
         vT += gust * min(sway * 0.5, 0.8);
         vW = w; gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
       }`,
-    fragmentShader: `uniform vec3 g[10]; varying vec3 vN; varying vec3 vW; varying float vT; ${LIGHT_GLSL}
+    fragmentShader: `uniform vec3 g[10]; varying vec3 vN; varying vec3 vW; varying float vT; ${LIGHT_GLSL} ${at.head}
       void main(){
-        light(vW.xz);
-        vec3 n = normalize(vN); vec3 l = flame.xyz - vW; float far = length(l.xz), f = glow(far);
-        float to = dot(n, normalize(l));
+        if (gone()) discard;
+        vec3 n = normalize(vN);
+        // 灯りごとに当たり方を出し、いちばん強いものを採る
+        float f = 0.0, hit = 0.0, near = 0.0;
+        for (int i = 0; i < LAMPS; i++) {
+          vec4 L = lamps[i]; if (L.w <= 0.0) continue;
+          vec3 l = L.xyz - vW; float far = length(l.xz), e = L.w / (1.0 + far * far / wide[i]), to = dot(n, normalize(l));
+          f = max(f, e); hit = max(hit, e * max(0.0, to * 0.8 + 0.2));
+          if (i >= POSTS) continue;
+          // 灯籠の大きさにそろえた、柱からの距離と高さ
+          float u = ${FLAME_Y.toFixed(1)} / L.y, y = vW.y * u; far *= u;
+          // 窓のすぐわきと、火袋をのせた台の上。灯籠が自分の火で照らされて見える
+          near += smoothstep(0.0, 0.5, L.w) * (3.0 * smoothstep(44.0, 24.0, far) * smoothstep(58.0, 66.0, y) * smoothstep(122.0, 112.0, y) * (1.0 + min(0.0, to))
+            // 火袋の台が、竿の根もとに落とす影
+            - 1.3 * smoothstep(27.0, 20.0, far) * smoothstep(40.0, 30.0, y));
+        }
         // 灯りの弱い側ほど月明かりを強く当て、上と右の面を拾う。平らな暗い塊だと、何の道具か分からない
-        float lv = 1.3 + vT + max(0.0, dot(n, MOON)) * mix(2.4, 1.3, smoothstep(0.2, 0.45, f)) + f * 5.2 * max(0.0, to * 0.8 + 0.2);
-        // 窓のすぐわきと、火袋をのせた台の上。灯籠が自分の火で照らされて見える
-        lv += 3.0 * smoothstep(44.0, 24.0, far) * smoothstep(58.0, 66.0, vW.y) * smoothstep(122.0, 112.0, vW.y) * (1.0 + min(0.0, to));
-        // 火袋の台が、竿の根もとに落とす影
-        lv -= 1.3 * smoothstep(27.0, 20.0, far) * smoothstep(40.0, 30.0, vW.y);
+        float lv = 1.3 + vT + max(0.0, dot(n, MOON)) * mix(2.4, 1.3, smoothstep(0.2, 0.45, f)) + hit * 5.2 + near + shade();
         // 明るい地面からの照り返し。立った面の下ほど明るい
         lv += f * f * 2.2 * (1.0 - abs(n.y)) * smoothstep(60.0, 0.0, vW.y);
         int k = int(clamp(floor(lv + 0.5), 1.0, 7.0));
@@ -165,9 +186,9 @@ export type Fire = { value: THREE.Vector4 }
 export function windowMaterial(p: Palette, flame: Fire, time: THREE.IUniform): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
-    uniforms: { flame, time, cols: { value: [p.ground[7], p.species.moon[2], p.species.moon[3], p.text].map(color) } },
+    uniforms: { flame, time, cols: { value: [p.ground[7], p.species.moon[2], p.species.moon[3], p.text, p.ground[4], p.ground[2]].map(color) } },
     vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform vec3 cols[4]; uniform vec4 flame; uniform float time; varying vec2 vU;
+    fragmentShader: `uniform vec3 cols[6]; uniform vec4 flame; uniform float time; varying vec2 vU;
       void main(){
         vec2 u = vU - vec2(0.5, 0.4);
         float x = u.x + sin(time * 2.3) * 0.05 * (vU.y + 0.2);
@@ -176,6 +197,8 @@ export function windowMaterial(p: Palette, flame: Fire, time: THREE.IUniform): T
         float core = length(vec2(x * (1.0 + max(0.0, u.y) * 2.5), u.y * (u.y > 0.0 ? 0.6 : 1.1))) / flame.w;
         // 組子(細い桟)。白い火だけだと、窓が目玉に見える
         bool bar = abs(vU.x - 0.5) < 0.035 || abs(vU.y - 0.66) < 0.02;
+        // 灯っていない窓は、月明かりの紙の色
+        if (flame.w < 0.05) { gl_FragColor = vec4(cols[bar ? 5 : 4], 1.0); return; }
         int k = core < 0.15 ? 3 : paper < 0.3 ? 2 : paper < 0.42 ? 1 : 0;
         gl_FragColor = vec4(cols[bar ? max(k - 1, 0) : k], 1.0);
       }`,
@@ -193,6 +216,7 @@ export function bloomMaterial(p: Palette, flame: Fire): THREE.ShaderMaterial {
     fragmentShader: `uniform vec3 col; uniform vec4 flame; varying vec2 vP;
       void main(){
         vec2 i = floor(vP), b = mod(i, 2.0);
+        if (flame.w < 0.05) discard;
         float v = 1.0 - length((i + 0.5) / vec2(62.0, 48.0)) / flame.w + ((2.0 * b.x + 3.0 * b.y - 4.0 * b.x * b.y) / 4.0 - 0.4) * 0.12;
         float a = v > 0.6 ? 0.2 : v > 0.36 ? 0.13 : v > 0.14 ? 0.06 : 0.0;
         if (a == 0.0) discard;

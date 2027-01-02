@@ -1,5 +1,6 @@
 import * as THREE from 'three'
-import type { Battle } from '../sim/battle.ts'
+import { type Battle, LAND as TERRAIN } from '../sim/battle.ts'
+import type { Field } from '../sim/field.ts'
 import type { Band, GameData, SimEvent, Unit } from '../sim/types.ts'
 import { BANDS } from '../sim/types.ts'
 import { gapRange, trueReach } from '../sim/data.ts'
@@ -13,7 +14,9 @@ import { Things } from './things.ts'
 import { Fx } from './fx.ts'
 import { Particles } from './particles.ts'
 import type { Garden } from './garden.ts'
+import type { World } from './world.ts'
 import type { Look, Marks } from './look/look.ts'
+import { MARGIN } from './look/world.ts'
 
 /** 射程の線を引く広がり(片側) */
 const FAN = 0.62
@@ -55,7 +58,9 @@ class UnitView {
   energy = 1
   bandGlow = 0
   landed = true
-  constructor(scene: THREE.Scene, body: Body, team: THREE.Color, c: Marks) {
+  /** 置いてある物のすべて。場を組み直すとき、まとめて外して、また使う */
+  readonly parts: THREE.Object3D[]
+  constructor(scene: THREE.Object3D, body: Body, team: THREE.Color, c: Marks) {
     this.body = body
     this.ringBack = new Strip(footing(overlay(c.ink, 0.6)), 1.52)
     // 赤い範囲の中でも気力と敵味方が読めるように、輪は危険色より後に描く
@@ -66,7 +71,7 @@ class UnitView {
     this.edgeBack = new Strip(around(overlay(c.ink, 0.4)), 2.5)
     this.bigMark = new Strip(overlay(team, 1), 4)
     this.just = new Strip(overlay(c.text, 1), 11)
-    scene.add(this.bigMark.mesh, this.just.mesh, body.group, this.ringBack.mesh, this.ringFull.mesh, this.ring.mesh, this.ringThrough.mesh, this.zone.mesh, this.edgeBack.mesh)
+    this.parts = [this.bigMark.mesh, this.just.mesh, body.group, this.ringBack.mesh, this.ringFull.mesh, this.ring.mesh, this.ringThrough.mesh, this.zone.mesh, this.edgeBack.mesh]
     for (let i = 0; i < 3; i++) {
       const pts: THREE.Vector3[] = []
       for (let k = 0; k <= 40; k++) { const a = -FAN + (k / 40) * FAN * 2; pts.push(new THREE.Vector3(Math.cos(a), 0, Math.sin(a))) }
@@ -74,9 +79,20 @@ class UnitView {
       l.renderOrder = 3
       l.frustumCulled = false
       this.edges.push(l)
-      scene.add(l)
+      this.parts.push(l)
     }
+    scene.add(...this.parts)
   }
+}
+
+/** 使い終わった形と材質を手放す */
+function release(top: THREE.Object3D): void {
+  top.traverse((o) => {
+    if (!(o instanceof THREE.Mesh || o instanceof THREE.Line || o instanceof THREE.Points)) return
+    o.geometry.dispose()
+    if (o instanceof THREE.InstancedMesh) o.dispose()
+    o.material.dispose()
+  })
 }
 
 export class View {
@@ -85,11 +101,20 @@ export class View {
   private camera = new THREE.OrthographicCamera(-240, 240, 135, -135, 1, 1600)
   private data: GameData
   private canvas: HTMLCanvasElement
-  private units: UnitView[] = []
+  /** 体や技など、場を組み直すたびに作り直す物。庭や地域は、scene に直に置く */
+  private live = new THREE.Group()
+  /** 地域では、画面に近づくまで作らない */
+  private units: (UnitView | undefined)[] = []
+  /** 地域で使い回す体。歩く場と戦う場で、同じ体を作り直さないように */
+  private pool = new Map<string, UnitView[]>()
   private spots: Spot[] = []
   private shots!: Shots
   private look: Look
-  private garden!: Garden
+  private garden: Garden | null = null
+  private world: World | null = null
+  /** 歩きまわっている地域。対戦モードでは null */
+  private field: Field | null = null
+  private stageOf = -1
   private danger!: DangerMarks
   private things!: Things
   private fx!: Fx
@@ -144,42 +169,86 @@ export class View {
     this.camera.updateProjectionMatrix()
   }
 
+  /** 対戦モードの庭を作る */
   reset(b: Battle, team: number): void {
+    this.clean()
+    this.garden = this.look.garden(this.data.rules.arenaRadius)
+    this.scene.add(this.garden.group)
+    this.stage(b, team)
+  }
+
+  /** 地域を作る */
+  roam(f: Field): void {
+    this.clean()
+    this.field = f
+    this.world = this.look.world(f.region, this.data.rules.arenaRadius)
+    this.scene.add(this.world.group)
+    this.stageOf = f.scene
+    this.stage(f.battle, 0)
+  }
+
+  private clean(): void {
     this.scene.remove(this.particles.points)
-    this.scene.traverse((o) => {
-      if (!(o instanceof THREE.Mesh || o instanceof THREE.Line || o instanceof THREE.Points)) return
-      o.geometry.dispose()
-      if (o instanceof THREE.InstancedMesh) o.dispose()
-      o.material.dispose()
-    })
+    release(this.scene)
+    for (const list of this.pool.values()) for (const v of list) for (const o of v.parts) release(o)
+    this.pool.clear()
     this.scene.clear()
+    this.live = new THREE.Group()
+    this.scene.add(this.live, this.particles.points)
     this.units = []
+    this.garden = this.world = this.field = null
+    this.particles.clear()
+  }
+
+  /** 体と技の表示を、その場に合わせて作り直す */
+  private stage(b: Battle, team: number, keep = false): void {
+    this.units.forEach((v, i) => {
+      if (!v) return
+      this.live.remove(...v.parts)
+      const key = this.keys[i]
+      this.pool.set(key, [...(this.pool.get(key) ?? []), v])
+    })
+    release(this.live)
+    this.live.clear()
+    this.units = []
+    this.keys = []
     this.spots = []
     this.team = team
-    this.shake = 0
-    const R = this.data.rules.arenaRadius
-    this.garden = this.look.garden(R)
-    this.scene.add(this.garden.group, this.particles.points)
-    this.particles.clear()
-    this.danger = new DangerMarks(this.scene, this.marks)
-    this.shots = new Shots(this.scene, this.marks, this.particles)
-    this.things = new Things(this.scene, this.look, this.marks, this.particles)
-    this.fx = new Fx(this.scene, this.look, this.marks, this.particles, this.sin, this.cos, team, (id) => this.units[id].body)
+    this.danger = new DangerMarks(this.live, this.marks)
+    this.shots = new Shots(this.live, this.marks, this.particles)
+    this.things = new Things(this.live, this.look, this.marks, this.particles)
+    this.fx = new Fx(this.live, this.look, this.marks, this.particles, this.sin, this.cos, team, (id) => this.units[id]?.body ?? { top: 0, lift: 0 })
     this.sync(b)
     const c = this.focus(b, 1)
+    // 石灯籠の間を移った時など、遠くへ飛んだら、カメラも飛ばす
+    if (keep && Math.hypot(c.x - this.camX, c.z - this.camZ) < 420) return
+    this.shake = 0
     this.camX = c.x
     this.camZ = c.z
   }
 
-  /** 途中から出てきた個体の表示を作る */
+  /** 表示の使い回しの鍵。同じ型でも、側や、体に付いた苔が違えば別にする */
+  private keys: string[] = []
+  private keyOf(u: Unit): string { return `${u.formId}/${u.team}/${this.field?.keeper.wornOf(u.formId) ?? 0}` }
+
+  /** 途中から出てきた個体の表示を作る。歩いている間は、画面に近い体だけ */
   private sync(b: Battle): void {
-    for (let i = this.units.length; i < b.units.length; i++) {
+    for (let i = this.spots.length; i < b.units.length; i++) {
       const u = b.units[i]
-      const v = new UnitView(this.scene, new Body(b.form(u), b.data.rules.relief.enter, this.look, this.marks, this.bare), u.team === this.team ? this.marks.ally : this.marks.enemy, this.marks)
-      v.landed = u.action.type !== 'enter'
-      this.units.push(v)
-      this.spots.push({ id: u.id, x: u.x, z: u.z, r: b.form(u).radius, top: 0, lift: 0, shown: true })
+      this.spots.push({ id: u.id, x: u.x, z: u.z, r: b.form(u).radius, top: 0, lift: 0, shown: false })
+      this.keys.push(this.keyOf(u))
+      this.units.push(undefined)
     }
+    const near = this.width / 2 + 90
+    for (const u of b.units) if (!this.units[u.id] && (!b.calm || u.team === this.team || (Math.abs(u.x - this.camX) < near && Math.abs(u.z - this.camZ) < near))) this.units[u.id] = this.make(b, u)
+  }
+
+  private make(b: Battle, u: Unit): UnitView {
+    const old = this.pool.get(this.keys[u.id])?.pop()
+    if (old) { this.live.add(...old.parts); old.landed = u.action.type !== 'enter'; return old }
+    const v = new UnitView(this.live, new Body(b.form(u), b.data.rules.relief.enter, this.look, this.marks, this.bare), u.team === this.team ? this.marks.ally : this.marks.enemy, this.marks)
+    v.landed = u.action.type !== 'enter'
+    return v
   }
 
   private focus(b: Battle, alpha: number): { x: number; z: number } {
@@ -190,10 +259,15 @@ export class View {
     // 自分は必ず画面に入れる
     const mx = this.width / 2 - 120
     const mz = (this.height / 2 - 38) / this.sin
-    return {
-      x: clamp((sx + lerp(t.px, t.x, alpha)) / 2, sx - mx, sx + mx),
-      z: clamp((sz + lerp(t.pz, t.z, alpha)) / 2, sz - mz, sz + mz),
-    }
+    const f = this.field
+    // 間合いを取り合う間は、戦場の真ん中へ寄せる
+    const [tx, tz] = b.calm && f?.arena ? [f.arena.x * 2 - sx, f.arena.z * 2 - sz] : [lerp(t.px, t.x, alpha), lerp(t.pz, t.z, alpha)]
+    const at = { x: clamp((sx + tx) / 2, sx - mx, sx + mx), z: clamp((sz + tz) / 2, sz - mz, sz + mz) }
+    if (!f) return at
+    // 地域の外は、縁の茂みまでしか見せない
+    const hx = this.width / 2
+    const hz = this.height / 2 / this.sin
+    return { x: clamp(at.x, hx - MARGIN.side - BUTTON_SIDE, f.region.width + MARGIN.side - hx - BUTTON_SIDE), z: clamp(at.z, hz - MARGIN.back, f.region.height + MARGIN.front - hz) }
   }
 
   onEvents(b: Battle, events: SimEvent[]): void {
@@ -208,12 +282,12 @@ export class View {
       } else if (e.type === 'hit' && e.faint) {
         // 気力が足りない技は、体も画面も揺らさず、小さな粒だけをこぼす
         const f = b.units[e.from]
-        this.particles.burst(e.x, this.units[e.to].body.top * 0.45, e.z, e.x - f.x, e.z - f.z, 3, 60, 3, this.marks.text)
+        this.particles.burst(e.x, this.units[e.to]!.body.top * 0.45, e.z, e.x - f.x, e.z - f.z, 3, 60, 3, this.marks.text)
       } else if (e.type === 'hit') {
         const big = b.move(e.moveId).kind === 'big'
-        this.units[e.to].body.hit(big)
+        this.units[e.to]!.body.hit(big)
         const f = b.units[e.from]
-        const y = this.units[e.to].body.top * 0.45
+        const y = this.units[e.to]!.body.top * 0.45
         this.particles.burst(e.x, y, e.z, e.x - f.x, e.z - f.z, big ? 26 : 9, big ? 190 : 120, big ? 5 : 3, this.marks.text)
         this.shake = Math.max(this.shake, big ? 6 : 1.6)
       } else if (e.type === 'dodge') {
@@ -222,13 +296,13 @@ export class View {
         this.particles.burst(u.x, 2, u.z, -(u.action.type === 'dodge' ? u.action.dx : 0), -(u.action.type === 'dodge' ? u.action.dz : 0), Math.round(7 * wide), 60 * Math.sqrt(wide), 3, this.marks.dust)
       } else if (e.type === 'evade' && e.just) {
         const u = b.units[e.unit]
-        this.units[e.unit].justLife = JUST_TIME
+        this.units[e.unit]!.justLife = JUST_TIME
         for (let i = 0; i < 14; i++) {
           const a = (i / 14) * Math.PI * 2
           const r = b.form(u).radius + 4
           this.particles.add(u.x + Math.cos(a) * r, 3, u.z + Math.sin(a) * r, Math.cos(a) * 70, 40, Math.sin(a) * 70, 0.34, 3, this.marks.text)
         }
-      } else if (e.type === 'band') this.units[e.unit].bandGlow = 1
+      } else if (e.type === 'band') this.units[e.unit]!.bandGlow = 1
     }
     this.fx.tick(b)
   }
@@ -259,21 +333,30 @@ export class View {
   /** 体が、別の体や岩に隠れるとき、手前の方に穴を開けて見せる */
   private reveal(b: Battle, alpha: number, px: number, py: number): void {
     for (const s of this.spots) {
+      const v = this.units[s.id]
+      if (!v) continue
       const u = b.units[s.id]
       s.x = lerp(u.px, u.x, alpha)
       s.z = lerp(u.pz, u.z, alpha)
-      s.top = this.units[s.id].body.top * this.cos
-      s.lift = this.units[s.id].body.lift
+      s.top = v.body.top * this.cos
+      s.lift = v.body.lift
       s.shown = u.hp > 0 && !vanished(b, u)
-      this.units[s.id].ringThrough.mesh.visible = false
+      v.ringThrough.mesh.visible = false
     }
-    for (const s of this.spots) this.open(this.units[s.id].body.holes, s.x, s.z, s.r, s.top, s.lift, px, py)
+    for (const s of this.spots) { const v = this.units[s.id]; if (v) this.open(v.body.holes, s.x, s.z, s.r, s.top, s.lift, px, py) }
     for (const w of b.things) {
-      const holes = this.things.holes(w.id)
-      const r = b.spec(w).radius
+      const holes = w.team === TERRAIN ? undefined : this.things.holes(w.id)
       // 岩は背が低いので、上へ届く高さは数えない
-      if (holes) this.open(holes, w.x, w.z, r, 0, 0, px, py)
+      if (holes) this.open(holes, w.x, w.z, b.spec(w).radius, 0, 0, px, py)
     }
+  }
+
+  /** 地形の後ろから透かして見せる体。自分と狙っている相手を先にする */
+  private behind(b: Battle, px: number, py: number): THREE.Vector4[] {
+    const me = b.lead(this.team)
+    const rank = (s: Spot): number => (s.id === me.id ? 0 : s.id === me.targetId ? 1 : 2 + Math.hypot(s.x - me.x, s.z - me.z))
+    return this.spots.filter((s) => s.shown && this.units[s.id]).sort((p, q) => rank(p) - rank(q)).slice(0, 4)
+      .map((s) => new THREE.Vector4(this.width / 2 + s.x - px, this.height / 2 - (s.z * this.sin - py) + s.top * 0.5, Math.min(s.r * 1.25 + s.top * 0.3 + 3, 44), s.z))
   }
 
   /** x, z, r, top, lift にある物が隠している体の所に、穴を開ける */
@@ -287,7 +370,7 @@ export class View {
       // 手前の物が画面の上へ届く高さ(角や飾りも含む)より、奥の体の真ん中が低ければ、半分より多く隠れている。跳んだ物は、絵が上へずれる
       const up = (z - o.z) * this.sin + o.top * 0.5 - lift * this.cos
       if (Math.abs(x - o.x) > r * 0.95 || up > top * 0.4 + r * 1.2 || up < -r * 0.8) continue
-      const v = this.units[o.id]
+      const v = this.units[o.id]!
       v.ringThrough.mesh.visible = v.ring.mesh.visible
       holes.add(this.width / 2 + o.x - px, this.height / 2 - (o.z * this.sin - py) + o.top * 0.5, o.r * 1.25 + o.top * 0.3 + 3)
     }
@@ -295,6 +378,11 @@ export class View {
 
   render(b: Battle, alpha: number, dt: number): void {
     this.time += dt
+    if (this.field && this.stageOf !== this.field.scene) {
+      // 歩く場と戦う場が入れかわった。カメラは続きから動かす
+      this.stageOf = this.field.scene
+      this.stage(b, this.team, true)
+    }
     this.sync(b)
     const self = b.lead(this.team)
     const f = this.focus(b, alpha)
@@ -308,28 +396,44 @@ export class View {
     const D = 700
     this.camera.position.set(px, D * this.sin, py / this.sin + D * this.cos)
 
-    for (const u of b.units) this.updateUnit(b, u, self, alpha, dt)
+    for (const u of b.units) { const v = this.units[u.id]; if (v) this.updateUnit(b, v, u, self, alpha, dt) }
     this.shots.update(b, this.team, alpha)
     this.danger.update(b, self)
     this.things.update(b, this.team, dt)
     this.reveal(b, alpha, px, py)
     this.fx.draw(b, alpha, dt)
-    this.garden.update(this.time)
+    this.garden?.update(this.time)
+    if (this.field && this.world) this.land(b, this.field, alpha, dt, px, py)
     this.particles.update(dt)
     this.renderer.render(this.scene, this.camera)
   }
 
-  private updateUnit(b: Battle, u: Unit, self: Unit, alpha: number, dt: number): void {
-    const v = this.units[u.id]
+  private land(b: Battle, f: Field, alpha: number, dt: number, px: number, py: number): void {
+    const me = b.lead(this.team)
+    const c = f.crossing
+    const sight = f.region.darks[0]?.sight ?? {}
+    this.world!.update({
+      time: this.time, dt, x: lerp(me.px, me.x, alpha), z: lerp(me.pz, me.z, alpha),
+      sight: sight[f.form.main] ?? sight.other ?? 80,
+      lit: f.progress.lit, gone: f.progress.gone, ripe: (id) => f.ripe(id),
+      arena: f.arena, vine: c && { from: c.from, to: c.to, k: c.k },
+      cam: { x: px, z: py / this.sin }, seen: this.behind(b, px, py),
+    })
+  }
+
+  private updateUnit(b: Battle, v: UnitView, u: Unit, self: Unit, alpha: number, dt: number): void {
     const form = b.form(u)
     const x = lerp(u.px, u.x, alpha)
     const z = lerp(u.pz, u.z, alpha)
     const alive = u.hp > 0
-    const locked = self.targetId === u.id && alive
+    const call = b.calm ? this.field?.act : null
+    // 歩いている間は、いま挑める相手を、狙っている相手と同じに見せる
+    const locked = alive && (b.calm ? call?.type === 'fight' && u.team !== this.team && this.field!.spotOf(u.id) === call.spot : self.targetId === u.id)
     const ours = u.team === this.team
     // 相手が何体もいるときは、狙っている1体だけ輪郭と足元の輪を太くして見分ける
-    const other = !ours && !locked && b.enemies(self).length > 1
-    const picked = locked && b.enemies(self).length > 1
+    const many = !b.calm && b.enemies(self).length > 1
+    const other = !ours && !locked && many
+    const picked = locked && many
     if (!v.landed && !(u.action.type === 'enter' && u.action.t < b.data.rules.relief.enter * LAND)) {
       v.landed = true
       const n = Math.round(form.radius * 0.9)
@@ -348,7 +452,7 @@ export class View {
     const r0 = form.radius + 3
     const r1 = r0 + (other ? 2 : picked ? 4 : 3)
     const half = FULL * clamp(v.energy, 0, 1)
-    const wob = u.engaged ? 0 : 1
+    const wob = u.engaged || b.calm ? 0 : 1
     const lobes = Math.round(5 * size)
     const ring = (from: number, to: number): Pairs => {
       const p = arcPairs(0, 0, r0, r1, from, to, 60)
@@ -367,7 +471,8 @@ export class View {
     v.ringThrough.set(fill)
     // ゆらいでいても、満ちた所とうすい所の差は残す
     v.ring.mesh.material.opacity = wob ? 0.82 + 0.18 * Math.sin(this.time * 9) : 1
-    const here = alive && !b.away(u)
+    // 歩いている間は、気力は満ちたままなので、自分と、挑める相手にだけ輪を付ける
+    const here = alive && !b.away(u) && (!b.calm || ours || locked)
     v.ring.mesh.visible = here && half > 0.02
     v.ringBack.mesh.visible = here
     v.ringFull.mesh.visible = here

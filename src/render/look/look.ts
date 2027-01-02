@@ -1,8 +1,10 @@
 import type * as THREE from 'three'
 import type { Form } from '../../sim/types.ts'
+import type { Region } from '../../sim/region.ts'
 import type { Holes, Skin } from '../materials.ts'
 import type { Figure, Kit } from '../figure.ts'
 import type { Garden } from '../garden.ts'
+import type { World } from '../world.ts'
 
 export type Species = 'stone' | 'grass' | 'bug' | 'moon'
 
@@ -38,6 +40,8 @@ export interface Look {
   figure(form: Form, kit: Kit, bare: boolean): Figure
   /** R: 戦場の半径 */
   garden(R: number): Garden
+  /** 歩きまわる地域 */
+  world(region: Region, R: number): World
 }
 
 /** 地面の印に使う色。Three.js の色にしたもの */

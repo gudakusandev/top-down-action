@@ -2,6 +2,7 @@ import palette from '../../../data/palette.json' with { type: 'json' }
 import { LampSkin, SHADE } from './light.ts'
 import { lampFigure } from './figure.ts'
 import { lampGarden } from './garden.ts'
+import { lampWorld } from './world.ts'
 import type { Look, Palette } from './look.ts'
 
 /** 画面で使う全32色。文字やボタンの側でも使う */
@@ -15,5 +16,6 @@ export function makeLook(): Look {
     skin: (ramp, holes) => new LampSkin(ramp, holes),
     figure: (form, kit, bare) => lampFigure(PALETTE, form, kit, bare),
     garden: (R) => lampGarden(PALETTE, R),
+    world: (region, R) => lampWorld(PALETTE, region, R),
   }
 }

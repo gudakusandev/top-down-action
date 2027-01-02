@@ -1,5 +1,8 @@
 import { Ai } from './sim/ai.ts'
 import { Battle } from './sim/battle.ts'
+import { Field, fresh } from './sim/field.ts'
+import { loadRegion } from './sim/region.ts'
+import { loadGrowth } from './sim/roster.ts'
 import { Crew } from './sim/squad.ts'
 import { makeRng } from './sim/math.ts'
 import { duel, randomTeam, shuffled, swarmBattle, teamBattle } from './sim/teams.ts'
@@ -32,6 +35,7 @@ export class Game {
   menu = new Menu(el('menu'), this.data)
   view = new View(el('view') as HTMLCanvasElement, this.data, makeLook())
   battle!: Battle
+  field: Field | null = null
   state: State = 'menu'
   fps = 60
   /** AIが動かす側。遊ぶ人の側は入れない */
@@ -93,6 +97,27 @@ export class Game {
     this.view.reset(b, MINE)
     this.hud.reset(bare)
     this.acc = 0
+  }
+
+  /** 決めた場所から歩き始める(場面の撮影用) */
+  visit(at: { x: number; z: number; form?: string; lit: string[]; gone: string[] }): Field {
+    const region = loadRegion()
+    const p = fresh(this.data, region)
+    Object.assign(p, { x: at.x, z: at.z, lit: at.lit, gone: at.gone })
+    if (at.form) p.roster.yomori[0].form = at.form
+    const f = this.field = new Field(this.data, loadGrowth(), region, p)
+    this.battle = f.battle
+    this.view.roam(f)
+    this.state = 'play'
+    this.menu.hide()
+    return f
+  }
+
+  tickField(input: Input): void {
+    const f = this.field!
+    f.step(input)
+    this.battle = f.battle
+    this.view.onEvents(f.battle, f.battle.events)
   }
 
   toMenu(): void {

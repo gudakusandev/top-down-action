@@ -9,10 +9,10 @@ import type { Marks } from './look/look.ts'
 /** 飛んでいる技の表示。殻の色で敵味方を分け、芯は白くして暗い庭でも追えるようにする。気力が足りない技は、大きさはそのままで、中を暗くし、芯も尾も無くす */
 export class Shots {
   private seen = new Map<number, THREE.Group>()
-  private scene: THREE.Scene
+  private scene: THREE.Object3D
   private marks: Marks
   private particles: Particles
-  constructor(scene: THREE.Scene, marks: Marks, particles: Particles) { this.scene = scene; this.marks = marks; this.particles = particles }
+  constructor(scene: THREE.Object3D, marks: Marks, particles: Particles) { this.scene = scene; this.marks = marks; this.particles = particles }
 
   /** team: 自分の側 */
   update(b: Battle, team: number, alpha: number): void {

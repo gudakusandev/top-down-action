@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { Battle } from '../sim/battle.ts'
+import { type Battle, LAND } from '../sim/battle.ts'
 import type { SimEvent, Thing, ThingSpec } from '../sim/types.ts'
 import { clamp } from '../sim/math.ts'
 import { Kit } from './figure.ts'
@@ -211,11 +211,11 @@ export class Things {
   private seen = new Map<number, ThingView>()
   /** 場から消えて、消える動きの途中の物 */
   private leaving: ThingView[] = []
-  private scene: THREE.Scene
+  private scene: THREE.Object3D
   private look: Look
   private marks: Marks
   private particles: Particles
-  constructor(scene: THREE.Scene, look: Look, marks: Marks, particles: Particles) { this.scene = scene; this.look = look; this.marks = marks; this.particles = particles }
+  constructor(scene: THREE.Object3D, look: Look, marks: Marks, particles: Particles) { this.scene = scene; this.look = look; this.marks = marks; this.particles = particles }
 
   /** 置かれた、壊れた、撃った、弾を止めた、の知らせ。View が受け取った順に渡す */
   event(b: Battle, e: SimEvent): void {
@@ -239,6 +239,8 @@ export class Things {
   update(b: Battle, team: number, dt: number): void {
     const now = new Set<number>()
     for (const w of b.things) {
+      // 地形は、庭の絵の側で描いている
+      if (w.team === LAND) continue
       now.add(w.id)
       let v = this.seen.get(w.id)
       if (!v) {

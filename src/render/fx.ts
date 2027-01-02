@@ -30,7 +30,7 @@ interface Track { serial: number; t: number; path: P3[]; tail: P3[]; steps: { x:
  * 形は毎回描き直す。使い終わった入れ物は次の効果へ回すので、対戦を続けても増え続けない
  */
 export class Fx {
-  private scene: THREE.Scene
+  private scene: THREE.Object3D
   private marks: Marks
   private particles: Particles
   private sin: number
@@ -52,7 +52,7 @@ export class Fx {
   private body: (id: number) => { top: number; lift: number }
 
   /** sin, cos: 見下ろす角度 / team: 自分の側 / body: 表示中の体の高さ(top)と、浮き(lift) */
-  constructor(scene: THREE.Scene, look: Look, marks: Marks, particles: Particles, sin: number, cos: number, team: number, body: (id: number) => { top: number; lift: number }) {
+  constructor(scene: THREE.Object3D, look: Look, marks: Marks, particles: Particles, sin: number, cos: number, team: number, body: (id: number) => { top: number; lift: number }) {
     this.scene = scene
     this.marks = marks
     this.particles = particles
