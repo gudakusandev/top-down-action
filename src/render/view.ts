@@ -9,7 +9,7 @@ import { Body, LAND } from './body.ts'
 import { Edge, type Pairs, Strip, arcPairs, shapePairs } from './strip.ts'
 import { Particles } from './particles.ts'
 import type { Garden } from './garden.ts'
-import type { Look, Marks } from './looks/look.ts'
+import type { Look, Marks } from './look/look.ts'
 
 /** 射程の線を引く広がり(片側) */
 const FAN = 0.62
@@ -78,9 +78,9 @@ export class View {
   private canvas: HTMLCanvasElement
   private units: UnitView[] = []
   private shots = new Map<number, THREE.Group>()
-  private look!: Look
+  private look: Look
   private garden!: Garden
-  private marks!: Marks
+  private marks: Marks
   private shotMats = { 0: new THREE.MeshBasicMaterial(), 1: new THREE.MeshBasicMaterial() }
   private coreMat = new THREE.MeshBasicMaterial()
   private shotShadow = overlay('#000', 0.7)
@@ -111,14 +111,9 @@ export class View {
     this.cos = Math.cos(p)
     this.camera.rotation.x = -p
     for (const m of [this.shotMats[0], this.shotMats[1], this.coreMat, this.shotShadow]) this.shared.add(m)
-    this.setLook(look)
-  }
-
-  /** 画風を替える。次の reset で、庭と体を作り直す */
-  setLook(look: Look): void {
-    const p = look.palette
+    const c = look.palette
     this.look = look
-    this.marks = { ally: color(p.ally), enemy: color(p.enemy), text: color(p.text), danger: color(p.danger), dust: color(p.ground[7]), ink: color(p.ground[0]) }
+    this.marks = { ally: color(c.ally), enemy: color(c.enemy), text: color(c.text), danger: color(c.danger), dust: color(c.ground[7]), ink: color(c.ground[0]) }
     this.renderer.setClearColor(this.marks.ink)
     this.shotMats[0].color.copy(this.marks.ally)
     this.shotMats[1].color.copy(this.marks.enemy)

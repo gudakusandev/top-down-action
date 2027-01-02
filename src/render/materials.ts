@@ -5,9 +5,6 @@ THREE.ColorManagement.enabled = false
 
 export const color = (hex: string): THREE.Color => new THREE.Color(hex)
 
-/** 光の向き(カメラから見た向き)。左上の手前から当てる */
-export const LIGHT = new THREE.Vector3(-0.5, 0.72, 0.48).normalize()
-
 /** 画面の縦1画素が、地面の奥行きでいくつか。カメラの角度55度で決まる */
 export const ROW = 1 / Math.sin((55 * Math.PI) / 180)
 
@@ -31,7 +28,7 @@ export const HOLE_GLSL = `uniform vec3 holes[${HOLES}];
           return false;
         }`
 
-/** 体に使う材質の約束。どの画風の材質も、気力、被弾の光り、回避中の透けを同じように受け取る */
+/** 体に使う材質の約束。気力、被弾の光り、回避中の透けを同じように受け取る */
 export interface Skin extends THREE.Material {
   /** 5色のうち使う3色を、0〜2で明るい側へずらす */
   level(n: number): void
@@ -39,50 +36,6 @@ export interface Skin extends THREE.Material {
   tint(c: THREE.Color, amount: number): void
   /** 0〜1。画素の間引き */
   fade: number
-}
-
-/** 陰影を3段に区切る材質。steps は、明るい段と中の段の境目 */
-export class Toon extends THREE.ShaderMaterial implements Skin {
-  private ramp: THREE.Color[]
-  constructor(ramp: readonly string[], holes: Holes, light = LIGHT, steps: [number, number] = [0.58, 0.02]) {
-    super({
-      uniforms: {
-        holes: { value: holes.list },
-        cols: { value: [new THREE.Color(), new THREE.Color(), new THREE.Color()] },
-        light: { value: light },
-        steps: { value: new THREE.Vector2(...steps) },
-        tint: { value: new THREE.Color() },
-        tintAmount: { value: 0 },
-        fade: { value: 0 },
-      },
-      vertexShader: `varying vec3 vN;
-        void main(){ vN = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      // fade は画素の間引き。半透明にせず、粗い絵のまま薄くする
-      fragmentShader: `uniform vec3 cols[3]; uniform vec3 light; uniform vec2 steps; uniform vec3 tint; uniform float tintAmount; uniform float fade; varying vec3 vN;
-        ${HOLE_GLSL}
-        void main(){
-          if (holed()) discard;
-          vec2 c = mod(floor(gl_FragCoord.xy), 2.0);
-          float th = (c.x + c.y * 2.0 - 2.0 * c.x * c.y * 1.0) * 0.25 + 0.125;
-          if (fade > th) discard;
-          float d = dot(normalize(vN), light);
-          vec3 col = d > steps.x ? cols[2] : d > steps.y ? cols[1] : cols[0];
-          gl_FragColor = vec4(mix(col, tint, tintAmount), 1.0);
-        }`,
-    })
-    this.ramp = ramp.map(color)
-    this.level(2)
-  }
-  level(n: number): void {
-    const c = this.uniforms.cols.value as THREE.Color[]
-    for (let i = 0; i < 3; i++) c[i].copy(this.ramp[n + i])
-  }
-  tint(c: THREE.Color, amount: number): void {
-    ;(this.uniforms.tint.value as THREE.Color).copy(c)
-    this.uniforms.tintAmount.value = amount
-  }
-  get fade(): number { return this.uniforms.fade.value as number }
-  set fade(v: number) { this.uniforms.fade.value = v }
 }
 
 /** 角のある形でも輪郭線が割れないように、同じ場所の面の向きをならして持たせる */
@@ -111,27 +64,22 @@ export function soften(g: THREE.BufferGeometry): THREE.BufferGeometry {
   return g
 }
 
-/** 影の倒れ方。[x, z]: どこでも同じ向き(月)。高さ1あたりのずれ / lamp: 火の場所から外へ倒れる。max は高さ1あたりのずれの上限 */
-export type Slant = [number, number] | { lamp: THREE.Vector3; max: number }
-
-/** 地面に落ちる影。形を光の向きに押しつぶして描く。重なっても濃くならない */
+/** 地面に落ちる影。火の場所から外へ、形を押しつぶして描く。重なっても濃くならない。max は、高さ1あたりのずれの上限 */
 export class CastShadow extends THREE.ShaderMaterial {
-  constructor(c: THREE.Color, opacity: number, slant: Slant) {
+  constructor(c: THREE.Color, opacity: number, lamp: THREE.Vector3, max: number) {
     super({
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
       stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp,
       uniforms: {
         col: { value: c.clone() }, opacity: { value: opacity },
-        slant: { value: Array.isArray(slant) ? new THREE.Vector2(...slant) : new THREE.Vector2() },
-        lamp: { value: Array.isArray(slant) ? new THREE.Vector4(0, 0, 0, 0) : new THREE.Vector4(...slant.lamp.toArray(), slant.max) },
+        lamp: { value: new THREE.Vector4(lamp.x, lamp.y, lamp.z, max) },
       },
-      vertexShader: `uniform vec2 slant; uniform vec4 lamp;
+      vertexShader: `uniform vec4 lamp;
         void main(){
           vec4 w = modelMatrix * vec4(position, 1.0);
-          vec2 s = slant;
           // 火から遠いほど、影は長く倒れる
-          if (lamp.w > 0.0) { vec2 away = w.xz - lamp.xz; float far = length(away); s = away / max(far, 1.0) * min(far / lamp.y, lamp.w); }
-          w.xz += s * max(w.y, 0.0);
+          vec2 away = w.xz - lamp.xz; float far = length(away);
+          w.xz += away / max(far, 1.0) * min(far / lamp.y, lamp.w) * max(w.y, 0.0);
           w.y = 0.0;
           gl_Position = projectionMatrix * viewMatrix * w;
         }`,

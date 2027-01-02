@@ -11,7 +11,6 @@
     "autobattle": "node scripts/autobattle.ts",
     "hunt": "node scripts/hunt.ts",
     "shots": "node scripts/shots.mjs",
-    "compare": "node scripts/compare.mjs",
     "readable": "node scripts/readable.mjs",
     "touch": "node scripts/touch.mjs"
   },

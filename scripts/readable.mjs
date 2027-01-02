@@ -1,18 +1,16 @@
 // 画面の記号が、まわりの地面から見分けられるかを画素で測る。先に npm run build しておく。
-// 使い方: node scripts/readable.mjs [--look=画風] [場面名...]
+// 使い方: node scripts/readable.mjs [場面名...]
 // 差は OKLab の色の距離×100(大きいほど見分けやすい)。「下」は、見分けにくい方から1割の所の値
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 const { chromium, devices } = createRequire(import.meta.url)('playwright')
-const args = process.argv.slice(2)
-const look = args.find((a) => a.startsWith('--look='))?.slice(7)
-const picked = args.filter((a) => !a.startsWith('--'))
+const picked = process.argv.slice(2)
 const names = picked.length ? picked : ['sample', 'sample_big', 'near', 'far', 'swarm_big', 'big_ray', 'lantern', 'dark']
 const browser = await chromium.launch()
 const ctx = await browser.newContext({ ...devices['iPhone 15 landscape'] })
 const measure = async (name) => {
   const page = await ctx.newPage()
-  await page.goto(`file://${resolve('dist/index.html')}?dev&scene=${name}${look ? `&look=${look}` : ''}`)
+  await page.goto(`file://${resolve('dist/index.html')}?dev&scene=${name}`)
   const rows = await page.evaluate(() => {
     const v = game.view
     const gl = v.renderer.getContext()

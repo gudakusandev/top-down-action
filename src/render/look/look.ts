@@ -1,6 +1,6 @@
 import type * as THREE from 'three'
 import type { Form } from '../../sim/types.ts'
-import type { Holes, Skin, Slant } from '../materials.ts'
+import type { Holes, Skin } from '../materials.ts'
 import type { Figure, Kit } from '../figure.ts'
 import type { Garden } from '../garden.ts'
 
@@ -8,7 +8,6 @@ export type Species = 'stone' | 'grass' | 'bug' | 'moon'
 
 /** 画面で使う全32色。背景8、4種に各5、表示3、危険1。どれも暗い順 */
 export interface Palette {
-  name: string
   ground: string[]
   species: Record<Species, string[]>
   ally: string
@@ -17,12 +16,12 @@ export interface Palette {
   danger: string
 }
 
-/** 体の影。slant: 影の倒れ方 / cast: 落ちる影の濃さ / contact: 足元の丸い影の濃さ */
-export interface ShadowStyle { slant: Slant; cast: number; contact: number }
+/** 体の影。火の場所 lamp から外へ倒れる。max: 高さ1あたりのずれの上限 / cast: 落ちる影の濃さ / contact: 足元の丸い影の濃さ */
+export interface ShadowStyle { lamp: THREE.Vector3; max: number; cast: number; contact: number }
 
 /**
- * 画風。色、材質、体の形、庭の見せ方だけを決める。
- * 動き、地面の印(輪、線、危険色)、当たり判定はどの画風でも同じ。
+ * 画風。色、材質、体の形、庭の見せ方だけを決める。動き、地面の印(輪、線、危険色)、当たり判定は持たない。
+ * 後からモデルのファイルに差し替えるときは、figure の中だけを替える。
  */
 export interface Look {
   palette: Palette

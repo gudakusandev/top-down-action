@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { faceted } from '../../garden.ts'
+import { faceted } from '../garden.ts'
 
 type V3 = [number, number, number]
 const euler = new THREE.Euler()

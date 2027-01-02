@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import moon from '../data/looks/moon.json' with { type: 'json' }
-import lamp from '../data/looks/lamp.json' with { type: 'json' }
-import print from '../data/looks/print.json' with { type: 'json' }
+import p from '../data/palette.json' with { type: 'json' }
 
 const rgb = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
 const lin = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
@@ -9,7 +7,7 @@ const lum = (hex: string): number => { const [r, g, b] = rgb(hex).map(lin); retu
 const contrast = (a: string, b: string): number => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05) }
 const chroma = (hex: string): number => { const c = rgb(hex); return Math.max(...c) - Math.min(...c) }
 
-describe.each(Object.entries({ moon, lamp, print }))('画風 %s の色', (_, p) => {
+describe('画面の32色', () => {
   const all = [...p.ground, ...Object.values(p.species).flat(), p.ally, p.enemy, p.text, p.danger]
   it('32色で、重なりがない', () => {
     expect(all).toHaveLength(32)

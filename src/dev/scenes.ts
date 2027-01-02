@@ -9,7 +9,7 @@ interface Scene { self: string | string[]; foe: string | string[]; swarm?: boole
 
 /** 毎回同じ条件で撮る場面。直す前と後を比べるために、条件を変えない */
 export const SCENES: Record<string, Scene> = {
-  // 画風を見比べる1場面。石灯籠のそばで向き合う。sample_big は、同じ場所で相手が大技を構えたところ
+  // 画風の見本にする1場面。石灯籠のそばで向き合う。sample_big は、同じ場所で相手が大技を構えたところ
   sample: { self: 'test_near', foe: 'test_far', gap: 0, at: [[-122, -60], [-42, -98]], energy: [80, 60], ticks: 40, act: () => [{}, {}] },
   sample_big: { self: 'test_near', foe: 'test_far', gap: 0, at: [[-122, -60], [-42, -98]], energy: [80, 90], ticks: 52, act: (t) => [{}, { big: t === 20 }] },
   // 石灯籠のすぐ横と、いちばん暗い所

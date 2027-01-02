@@ -10,8 +10,6 @@ for (const t of ['gesturestart', 'dblclick', 'contextmenu'] as const) document.a
 const game = new Game()
 const q = new URLSearchParams(location.search)
 const scene = q.get('scene')
-const look = q.get('look')
-if (look) game.setLook(look)
 if (scene) runScene(game, scene)
 else game.loop()
 if (q.has('dev')) Object.assign(window, { game })

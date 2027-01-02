@@ -50,9 +50,6 @@ export class Hud {
     this.call.hidden = true
   }
 
-  /** 画風を替えたあと、型の印を描き直す */
-  repaint(): void { for (const p of [this.self, this.foe]) this.cache.delete(p.rest) }
-
   /** 棒が表す個体が替わったとき。減り方の跡は引き継がない */
   private assign(b: Battle, p: Panel, x: Unit): void {
     p.unit = x.id

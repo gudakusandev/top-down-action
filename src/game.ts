@@ -7,7 +7,7 @@ import { loadData } from './sim/data.ts'
 import type { Input, SimEvent, Unit } from './sim/types.ts'
 import { NO_INPUT } from './sim/types.ts'
 import { View } from './render/view.ts'
-import { LOOK_IDS, chooseLook, palette } from './render/looks/index.ts'
+import { PALETTE, makeLook } from './render/look/index.ts'
 import { Pad } from './input/pad.ts'
 import { Sfx } from './audio/sfx.ts'
 import { Hud } from './ui/hud.ts'
@@ -30,7 +30,7 @@ export class Game {
   hud = new Hud(el('hud'), this.pad.buttons)
   tuning = new Tuning(el('tuning'), this.data)
   menu = new Menu(el('menu'), this.data)
-  view = new View(el('view') as HTMLCanvasElement, this.data, chooseLook(this.menu.choice.look))
+  view = new View(el('view') as HTMLCanvasElement, this.data, makeLook())
   battle!: Battle
   state: State = 'menu'
   fps = 60
@@ -54,17 +54,10 @@ export class Game {
       if (c === 'resume') this.play()
       if (c === 'menu') this.toMenu()
       if (c === 'tune') this.tuning.open()
-      if (c === 'look') this.setLook(this.menu.choice.look)
       if (c === 'sound') this.sfx.enabled = this.menu.choice.sound
     }
     this.tuning.onClose = () => { if (this.state === 'menu') this.menu.top() }
     el('pause').addEventListener('click', () => this.pause())
-    el('look').addEventListener('click', () => {
-      const m = this.menu.choice
-      m.look = LOOK_IDS[(LOOK_IDS.indexOf(m.look) + 1) % LOOK_IDS.length]
-      this.menu.save()
-      this.setLook(m.look)
-    })
     for (const t of ['pointerdown', 'pointerup', 'touchend']) addEventListener(t, () => this.sfx.unlock(), { capture: true })
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.pause() })
     this.toMenu()
@@ -75,27 +68,18 @@ export class Game {
     this.pad.layout()
   }
 
-  /** 画風を替える。戦いはそのまま続く */
-  setLook(id: string): void {
-    this.view.setLook(chooseLook(id))
-    this.view.reset(this.battle, MINE)
-    this.paint()
-  }
-
-  /** 文字やボタンの色を、画風に合わせる */
+  /** 文字やボタンの色を、戦場の色に合わせる */
   private paint(): void {
-    const p = palette()
+    const p = PALETTE
     const s = this.stage.root.style
     const rgb = (hex: string): string => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(' ')
     for (const [k, v] of Object.entries({ ink: p.ground[0], panel: p.ground[1], button: p.ground[3], line: p.ground[5], text: p.text, ally: p.ally, enemy: p.enemy, danger: p.danger, 'ink-rgb': rgb(p.ground[0]), 'text-rgb': rgb(p.text) })) s.setProperty(`--${k}`, v)
-    el('look').innerHTML = `画風 <b>${p.name}</b>`
-    this.hud.repaint()
   }
 
   private show(playing: boolean): void {
     this.pad.enabled = playing
     this.pad.release()
-    for (const id of ['hud', 'pad', 'pause', 'look']) el(id).hidden = !playing
+    for (const id of ['hud', 'pad', 'pause']) el(id).hidden = !playing
   }
 
   load(b: Battle): void {

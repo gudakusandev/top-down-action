@@ -12,4 +12,4 @@ npm run dev
 - 決めたこと: `docs/DECISIONS.md`
 - 調整の記録: `docs/TUNING_LOG.md`
 
-今は第4段階(画風を3案から選ぶ)。
+今は第4段階(画風の見本)。

@@ -1,10 +1,10 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { makeRng } from '../../../sim/math.ts'
-import { CastShadow, color, ROW } from '../../materials.ts'
-import { type Garden, leafSpots, ORDER, PROPS, type PropKind, soil, STONES, tuftSpots } from '../../garden.ts'
-import type { Palette } from '../look.ts'
-import { type Flame, LIGHT_GLSL } from './light.ts'
+import { makeRng } from '../../sim/math.ts'
+import { CastShadow, color, ROW } from '../materials.ts'
+import { type Garden, leafSpots, ORDER, PROPS, type PropKind, soil, STONES, tuftSpots } from '../garden.ts'
+import type { Palette } from './look.ts'
+import { type Flame, LIGHT_GLSL, SHADE } from './light.ts'
 import { ball, blade, merge, place, prism } from './shapes.ts'
 
 /** 背景8色の番号を、灯りからの距離で決める。段の境目は、地面の格子にそろえた網目でなじませる */
@@ -360,7 +360,7 @@ export function lampGarden(p: Palette, R: number, flame: Flame): Garden {
     }
     if (s.kind === 'lantern') for (const i of SIDES) { const a = ((i + 0.5) * Math.PI) / 3; panes.push(new THREE.PlaneGeometry(22, 40).rotateY(Math.PI / 2 - a).translate(Math.cos(a) * 21, 93, Math.sin(a) * 21).applyMatrix4(set)) }
   }
-  add(merge(shady), new CastShadow(color(p.ground[0]), 0.62, { lamp: new THREE.Vector3(flame.value.x, flame.value.y, flame.value.z), max: 1.8 }), ORDER.shadow)
+  add(merge(shady), new CastShadow(color(p.ground[0]), SHADE.cast, SHADE.lamp, SHADE.max), ORDER.shadow)
   add(merge([...solid, ...grass(R)]), mat, BEHIND)
   add(mergeGeometries(panes), windowMaterial(p, flame, time), BEHIND)
   for (const g of panes) g.dispose()

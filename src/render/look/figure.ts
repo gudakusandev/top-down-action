@@ -1,9 +1,9 @@
 import * as THREE from 'three'
-import type { Form } from '../../../sim/types.ts'
-import type { Figure, Kit, Sway } from '../../figure.ts'
-import type { Palette } from '../look.ts'
-import { FLAME } from '../../garden.ts'
-import { CastShadow, Outline } from '../../materials.ts'
+import type { Form } from '../../sim/types.ts'
+import type { Figure, Kit, Sway } from '../figure.ts'
+import type { Palette } from './look.ts'
+import { FLAME } from '../garden.ts'
+import { CastShadow, Outline } from '../materials.ts'
 import { aim, ball, blade, crescent, merge, place, prism, rock } from './shapes.ts'
 
 type V3 = [number, number, number]
