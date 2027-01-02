@@ -31,6 +31,8 @@ export interface Arrow { x: number; y: number; angle: number; danger: boolean }
 class UnitView {
   body: Body
   ringBack: Strip
+  /** 満ちたときの長さを、うすく示す */
+  ringFull: Strip
   ring: Strip
   ringThrough: Strip
   zone: Strip
@@ -55,6 +57,7 @@ class UnitView {
   constructor(scene: THREE.Scene, body: Body, team: THREE.Color, c: Marks) {
     this.body = body
     this.ringBack = new Strip(footing(overlay(c.ink, 0.6)), 1.5)
+    this.ringFull = new Strip(overlay(team, 0.28), 1.55)
     // 赤い範囲の中でも気力が読めるように、輪は危険色より後に描く
     this.ring = new Strip(overlay(team, 1), 8.5)
     this.ringThrough = new Strip(overlay(team, 0.15, true), 5)
@@ -66,7 +69,7 @@ class UnitView {
     this.swing = new Strip(overlay(c.text, 0.8), 8.2)
     this.bigMark = new Strip(around(overlay(team, 1)), 4)
     this.just = new Strip(overlay(c.text, 1), 11)
-    scene.add(this.bigMark.mesh, this.just.mesh, body.group, this.ringBack.mesh, this.ring.mesh, this.ringThrough.mesh, this.zone.mesh, this.edgeBack.mesh, this.danger.mesh, this.dangerFill.mesh, this.dangerEdge.line, this.swing.mesh)
+    scene.add(this.bigMark.mesh, this.just.mesh, body.group, this.ringBack.mesh, this.ringFull.mesh, this.ring.mesh, this.ringThrough.mesh, this.zone.mesh, this.edgeBack.mesh, this.danger.mesh, this.dangerFill.mesh, this.dangerEdge.line, this.swing.mesh)
     for (let i = 0; i < 3; i++) {
       const pts: THREE.Vector3[] = []
       for (let k = 0; k <= 40; k++) { const a = -FAN + (k / 40) * FAN * 2; pts.push(new THREE.Vector3(Math.cos(a), 0, Math.sin(a))) }
@@ -386,11 +389,13 @@ export class View {
     }
     v.ringBack.set(arcPairs(x, z, form.radius * 0.5, r1 + 1, 0, Math.PI * 2, 60))
     const fill = ring(Math.PI / 2 - half, Math.PI / 2 + half)
+    v.ringFull.set(arcPairs(x, z, r0, r1, Math.PI / 2 - FULL, Math.PI / 2 + FULL, 60))
     v.ring.set(fill)
     v.ringThrough.set(fill)
     v.ring.mesh.material.opacity = wob ? 0.55 + 0.25 * Math.sin(this.time * 9) : 1
     v.ring.mesh.visible = alive && half > 0.02
     v.ringBack.mesh.visible = alive
+    v.ringFull.mesh.visible = alive
 
     // 地面の線:自分とロック中の相手だけ。今の距離帯を強調する
     const show = alive && b.target(u) !== null && (u === self || locked)

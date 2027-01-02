@@ -26,7 +26,7 @@ const measure = async (name) => {
       return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s]
     }
     const mid = (a, q) => a.sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * q))]
-    const marks = (u) => [u.ringBack.mesh, u.ring.mesh, u.ringThrough.mesh, u.zone.mesh, u.edgeBack.mesh, u.danger.mesh, u.dangerFill.mesh, u.dangerEdge.line, u.swing.mesh, u.bigMark.mesh, u.just.mesh, ...u.edges]
+    const marks = (u) => [u.ringBack.mesh, u.ringFull.mesh, u.ring.mesh, u.ringThrough.mesh, u.zone.mesh, u.edgeBack.mesh, u.danger.mesh, u.dangerFill.mesh, u.dangerEdge.line, u.swing.mesh, u.bigMark.mesh, u.just.mesh, ...u.edges]
     const parts = v.units.flatMap((u) => [u.body.group, ...marks(u)])
     const was = new Map(parts.map((o) => [o, o.visible]))
     const only = (...list) => { for (const o of parts) o.visible = list.includes(o) && was.get(o) }
