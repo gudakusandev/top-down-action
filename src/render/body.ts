@@ -71,7 +71,8 @@ export class Body {
   /** 体の形を、データの半径に合わせる倍率 */
   private fit: number
 
-  constructor(form: Form, enterTicks: number, look: Look, marks: Marks, bare = false) {
+  /** worn: 一緒に戦って古びた段。見た目だけ */
+  constructor(form: Form, enterTicks: number, look: Look, marks: Marks, bare = false, worn = 0) {
     this.form = form
     this.enterTicks = enterTicks
     this.marks = marks
@@ -86,11 +87,13 @@ export class Body {
     this.contact.renderOrder = 1.2
     this.group.add(this.contact, this.inner)
     this.kit = new Kit(this.inner, (ramp) => look.skin(ramp, this.holes), main, sub, marks.ink, this.outline, this.shadow)
-    this.figure = look.figure(form, this.kit, bare)
+    this.figure = look.figure(form, this.kit, bare, worn)
     this.fit = form.radius / this.figure.radius
     this.inner.traverse((o) => { if (o instanceof THREE.Mesh && o.material === this.outline) this.shells.push(o.geometry) })
   }
 
+  /** 火種が移った、灯りを受けた。体がひと弾みする */
+  cheer(): void { this.cur.stretch = 0.34 }
   hit(strong: boolean): void { this.flash = strong ? 0.14 : 0.08 }
   get top(): number { return this.figure.height * this.fit }
   /** 体の浮き。地面からの高さ */

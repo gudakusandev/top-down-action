@@ -37,7 +37,7 @@ export interface Look {
   /** 体の材質。ramp は暗い順の5色 */
   skin(ramp: readonly string[], holes: Holes): Skin
   /** bare: 見分けの試験。色と飾りを隠し、メインの種の輪郭だけにする */
-  figure(form: Form, kit: Kit, bare: boolean): Figure
+  figure(form: Form, kit: Kit, bare: boolean, worn: number): Figure
   /** R: 戦場の半径 */
   garden(R: number): Garden
   /** 歩きまわる地域 */

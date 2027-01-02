@@ -500,6 +500,8 @@ export class Field {
   get meeting01(): number { return this.meeting ? Math.min(1, this.meeting.t / MEET) : 0 }
   /** 戦場の中心。戦っていなければ null */
   get arena(): Place | null { return this.meeting }
+  /** いま挑んでいる野生の居場所。練習なら null */
+  get spotNow(): Spot | null { return this.meeting?.spot ?? null }
 
   private stepFight(input: Input): void {
     const b = this.fight!

@@ -11,7 +11,7 @@ export type Mode = 'duel' | 'team' | 'swarm'
  * trial: 見分けの試験(1対1だけ) / kin: 試験に出る型のメインの種。any なら、どの型も出る
  */
 export interface Choice { mode: Mode; self: string; foe: string; level: string; sound: boolean; limit: number; team: string[]; foes: string[]; pack: number; trial: boolean; kin: string }
-export type Command = 'start' | 'tune' | 'resume' | 'restart' | 'menu' | 'swap' | 'sound'
+export type Command = 'start' | 'tune' | 'resume' | 'restart' | 'menu' | 'swap' | 'sound' | 'home'
 type Side = 'self' | 'foe'
 
 const KEY = 'yomori.choice.4'
@@ -183,7 +183,7 @@ export class Menu {
         : `<div class="foes">${seg('pack', d.rules.swarm.packs.map((_, i): [string, string] => [`${i}`, `${i + 1}`]), `${c.pack}`)}<div class="line"><b>${pack.name}</b>${this.sum(pack.team)}</div>${crowd(d, pack.team)}</div>`)
     }
     this.show(`top ${c.mode}`, `<header><h1>${text.title}<small>${text.subtitle}</small></h1>${seg('mode', MODES.map((m): [string, string] => [m, text.modes[m]]), c.mode)}
-        <button data-cmd="tune">${t.tune}</button><button data-cmd="sound">${t.sound}:${c.sound ? t.on : t.off}</button></header>
+        <button data-cmd="home">${t.back}</button><button data-cmd="tune">${t.tune}</button><button data-cmd="sound">${t.sound}:${c.sound ? t.on : t.off}</button></header>
       <div class="picks">${picks}</div>
       <div class="board">${this.table(lit)}<div class="side">${side}</div></div>
       <footer><span class="label">${t.level}</span>${seg('level', Object.entries(text.levels), c.level)}<button data-cmd="start" class="main" ${c.mode !== 'duel' && !c.team.length ? 'disabled' : ''}>${t.start}</button></footer>`)

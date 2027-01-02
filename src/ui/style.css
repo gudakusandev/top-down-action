@@ -60,7 +60,8 @@ body { position: fixed; inset: 0; }
 .btn .move { font-size: calc(13px * var(--k)); font-weight: 700; line-height: 1.2; white-space: nowrap; }
 .btn .move.long { font-size: calc(11.5px * var(--k)); }
 .btn.plain .kind { display: none; }
-.btn-lock.alone { opacity: .4; }
+.btn.alone { opacity: .4; }
+.btn.off { display: none; }
 .btn-lock .move { font-size: calc(10px * var(--k)); }
 .btn.down { background: rgb(var(--text-rgb) / .85); color: var(--ink); }
 .btn.down .kind { color: var(--ink); }
@@ -219,5 +220,121 @@ b.self { color: var(--ally); } b.foe { color: var(--enemy); }
 .tuning .note { color: var(--soft); font-size: 12px; }
 .tuning .warn { color: var(--enemy); padding: 8px 0; }
 .tuning textarea { width: 100%; height: 120px; margin: 8px 0; background: var(--ink); color: var(--text); border: 1px solid var(--line); font-size: 12px; -webkit-user-select: text; user-select: text; }
-@media (prefers-reduced-motion: reduce) { .btn.deny, .btn.swap .move { animation: none; } }
+/* 庭を歩いている間 */
+#walk { position: absolute; inset: 0; pointer-events: none; font-size: calc(12px * var(--k)); --team: var(--ally); text-shadow: 1px 0 var(--ink), -1px 0 var(--ink), 0 1px var(--ink), 0 -1px var(--ink), 0 0 4px var(--ink); }
+#walk .me, #walk .purse { position: absolute; top: calc(10px * var(--k)); display: flex; align-items: center; isolation: isolate; }
+#walk .me { left: calc(14px * var(--k)); gap: 6px; color: var(--ally); }
+#walk .me::before, #walk .purse::before { content: ""; position: absolute; z-index: -1; inset: calc(-10px * var(--k)) -60% calc(-26px * var(--k)) calc(-14px * var(--k)); background: radial-gradient(farthest-side at 0 0, rgb(var(--ink-rgb) / .72), rgb(var(--ink-rgb) / .5) 55%, transparent); }
+#walk .purse::before { scale: -1 1; }
+#walk .me > .mark { width: 2em; height: 2em; }
+#walk .me i { display: flex; gap: 3px; margin-left: 4px; opacity: .8; }
+#walk .purse { right: calc(14px * var(--k)); gap: calc(10px * var(--k)); font-size: 1.15em; font-variant-numeric: tabular-nums; }
+#walk .purse span, .embers span { display: inline-flex; align-items: center; gap: 2px; }
+#walk .purse .zero { opacity: .5; }
+.ember { flex: none; width: 1.25em; height: 1.25em; vertical-align: -.25em; overflow: visible; }
+#walk .spot { position: absolute; left: 50%; bottom: calc(14px * var(--k)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; max-width: 44%; text-align: center; line-height: 1.5; }
+#walk .spot > b { font-size: 1.15em; }
+#walk .spot small { font-size: 1em; color: var(--text); text-wrap: balance; }
+#walk .spot .foe { display: flex; align-items: center; gap: 4px; --team: var(--enemy); color: var(--enemy); font-size: 1.15em; }
+#walk .spot em { font-style: normal; color: var(--enemy); margin-left: 6px; }
+#walk .say { position: absolute; left: 50%; bottom: calc(62px * var(--k)); transform: translateX(-50%); width: max-content; max-width: 52%; padding: .5em 1.3em; border-radius: 10px; background: rgb(var(--ink-rgb) / .82); font-size: 1.25em; line-height: 1.6; letter-spacing: .04em; text-align: center; text-wrap: balance; text-shadow: none; pointer-events: auto; }
+#walk .say.soft { font-size: 1.1em; letter-spacing: 0; color: var(--soft); }
+#walk .say.rise { animation: rise .3s ease-out; }
+@keyframes rise { from { opacity: 0; } }
+
+/* はじめの画面。後ろの庭を見せる */
+.menu.home { align-items: flex-end; padding-right: max(5vw, 24px); background: linear-gradient(90deg, rgb(var(--ink-rgb) / .1) 46%, rgb(var(--ink-rgb) / .78) 68%); gap: 6px; }
+.menu.home > * { width: 290px; text-align: center; }
+.home h1 { font-size: 46px; text-shadow: 0 0 18px var(--ink), 0 0 4px var(--ink); }
+.menu.home .sub { color: var(--text); text-shadow: 0 0 6px var(--ink), 0 0 2px var(--ink); margin-bottom: 14px; }
+.home .start { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.home .start > .main { min-width: 220px; min-height: 50px; font-size: 17px; }
+.home .acts { justify-content: center; }
+.home .acts button { padding: 0 14px; white-space: nowrap; }
+.home .ver { font-size: 11px; color: var(--soft); margin-top: 8px; }
+
+.embers { display: inline-flex; align-items: center; gap: 10px; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.embers .short { color: var(--enemy); }
+.panel .pick { display: flex; align-items: center; gap: 6px; padding: 0 10px 0 7px; text-align: left; line-height: 1.2; white-space: nowrap; flex: none; }
+.pick .mark { width: 26px; height: 26px; --team: var(--ally); }
+.pick small { display: block; font-size: 11px; font-weight: 400; opacity: .85; }
+.changed { color: var(--enemy); }
+
+/* 戦う前 */
+.menu.meet { gap: 8px; padding: 8px 14px; background: rgb(var(--ink-rgb) / .84); font-size: 13px; color: var(--soft); }
+.versus { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 20px; width: min(820px, 100%); min-height: 0; flex: 0 1 auto; }
+.versus section { display: flex; flex-direction: column; gap: 7px; min-height: 0; line-height: 1.5; }
+.low .versus .lesson { line-height: 1.35; }
+.versus .self { --team: var(--ally); } .versus .foe { --team: var(--enemy); }
+.versus h3 { display: flex; align-items: baseline; gap: 8px; font-size: 13px; font-weight: 400; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+.versus h3 b { color: var(--team); font-size: 16px; }
+.versus h3 span { margin-left: auto; }
+.versus em { font-style: normal; font-weight: 700; color: var(--text); font-size: 17px; font-variant-numeric: tabular-nums; }
+.versus h3 span em { font-size: 14px; }
+.versus .picks { flex-wrap: wrap; gap: 6px; }
+.versus .over, .over { color: var(--enemy); }
+.lessons { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; min-height: 0; }
+.lesson { display: grid; grid-template-columns: 7.6em minmax(0, 1fr); gap: 8px; align-items: center; }
+.lesson .foe { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 6px; color: var(--enemy); }
+.lesson .foe .mark { width: 30px; height: 30px; grid-row: 1 / 3; }
+.lesson .foe small { color: var(--soft); grid-column: 2; }
+.lesson ul { list-style: none; padding: 0; display: grid; gap: 1px; }
+.lesson li { display: grid; grid-template-columns: 1.6em 1fr 1fr; gap: 0 8px; color: var(--text); white-space: nowrap; }
+.lesson li b { color: var(--soft); font-weight: 400; }
+.lesson .known { color: var(--soft); opacity: .75; }
+.lesson li small { font-size: 10.5px; margin-left: 5px; }
+.lesson .rare { color: var(--ink); background: var(--text); border-radius: 3px; padding: 0 4px; }
+.versus .win { display: flex; align-items: center; gap: 10px; color: var(--text); padding-top: 6px; border-top: 1px solid var(--line); }
+.versus .win b { white-space: nowrap; }
+.versus .self .acts { margin-top: auto; padding-top: 10px; }
+.lesson li .big small { margin: 0 5px 0 0; }
+.versus .win small { color: var(--soft); font-size: 12px; }
+
+/* 戦った後 */
+.gain { font-size: 24px; }
+.gain .embers { gap: 20px; font-weight: 700; }
+.got { font-size: 17px; }
+.menu .won .sub, .menu.won .sub { margin-bottom: 0; }
+
+/* 石灯籠 */
+.menu.post { justify-content: flex-start; gap: 7px; }
+.post h2 { font-size: 16px; color: var(--text); white-space: nowrap; }
+.post header .embers { font-size: 14px; gap: 7px; }
+.menu.top.post .board { flex: 1 1 0; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+.menu.top.make .board, .menu.top.practice .board { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+.narrow .menu.top.post .board { grid-template-columns: minmax(0, 1fr) 272px; gap: 12px; }
+.narrow .menu.top.make .board, .narrow .menu.top.practice .board { grid-template-columns: minmax(0, 1fr) 236px; }
+.post .left { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.herds { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; align-content: flex-start; }
+.post .herd { overflow-y: auto; min-height: 44px; touch-action: pan-y; }
+.menu.top.post .yomori { flex-wrap: nowrap; overflow-x: auto; touch-action: pan-x; }
+.post .acts { margin-top: 0; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
+.post .acts button { padding: 0 12px; }
+.post .acts .main { padding: 0 18px; }
+.post .acts small { flex: 1; font-size: 11px; line-height: 1.3; }
+.panel .sure { background: var(--enemy); border-color: var(--enemy); color: var(--ink); font-weight: 700; }
+.post .note { color: var(--enemy); line-height: 1.4; }
+.post .count { font-size: 12px; }
+.panel .cell.dim { color: var(--soft); }
+.cell.dim .mark { opacity: .6; }
+.cell .own { color: var(--ally); }
+.slotgrid { display: grid; grid-template-columns: 1.8em 1fr 1fr; gap: 5px; align-items: center; flex: 0 1 auto; min-height: 0; }
+.slotgrid i { font-style: normal; color: var(--soft); text-align: center; }
+.panel.top .slotgrid button, .panel.top .share { padding: 0 8px; line-height: 1.15; }
+.panel .slotgrid .changed:not(.on) { border-color: var(--enemy); color: var(--enemy); }
+.slotgrid small, .share small { font-size: 11px; font-weight: 400; margin-left: 6px; opacity: .8; }
+.post input { flex: 1; min-width: 0; height: 37px; padding: 0 10px; font: inherit; font-size: 16px; color: var(--text); background: var(--ink); border: 1px solid var(--line); border-radius: 10px; -webkit-user-select: text; user-select: text; }
+.list { flex: 1; display: flex; flex-direction: column; gap: 5px; overflow-y: auto; min-height: 0; touch-action: pan-y; }
+.panel.top .list button { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; padding: 0 10px; text-align: left; }
+.list small { font-size: 11px; font-weight: 400; opacity: .85; }
+.stats { list-style: none; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 16px; }
+.stats li { display: grid; grid-template-columns: 3em 1fr 3em; gap: 6px; }
+.stats b { color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
+.drill { display: flex; flex-direction: column; gap: 5px; }
+.drill .seg { gap: 4px; }
+.panel.top .drill .seg button { padding: 0 2px; font-size: 13px; }
+.ways { display: flex; flex-direction: column; gap: 8px; align-items: center; margin-block: auto; }
+.ways button { width: min(360px, 100%); display: flex; align-items: center; justify-content: space-between; }
+.ways small { font-size: 12px; }
+@media (prefers-reduced-motion: reduce) { #walk .say.rise { animation: none; }  .btn.deny, .btn.swap .move { animation: none; } }
 

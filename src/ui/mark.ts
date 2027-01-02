@@ -30,3 +30,5 @@ export function formMark(data: GameData, id: string, extra = ''): string {
 /** 表の見出し。印のどこがメインで、どこがサブかを見せる。飾りだけだと上に寄るので、真ん中へずらす */
 export const bodyMark = (species: string): string => svg(body(species))
 export const partMark = (species: string): string => svg(behind(species) + front(species), '', species === 'moon' ? 2 : -5)
+/** 灯火。種の色の、小さな炎 */
+export const emberMark = (species: string): string => svg(`<path d="M12 2.5c1 3.6 5.8 6.4 5.8 11.6a5.8 5.8 0 0 1-11.6 0c0-2.6 1.4-4.2 2.6-5.6.3 1.6 1 2.4 1.9 2.7-.4-2.8-.3-5.9 1.3-8.7z" fill="${RAMPS[species][3]}" stroke="${RAMPS[species][0]}"/><path d="M12 12.5c1.6 1.3 2.6 2.5 2.6 4.1a2.6 2.6 0 0 1-5.2 0c0-1.6 1-2.8 2.6-4.1z" fill="${RAMPS[species][4]}"/>`, 'ember')

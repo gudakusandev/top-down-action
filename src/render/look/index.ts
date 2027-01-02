@@ -14,7 +14,7 @@ export function makeLook(): Look {
     palette: PALETTE,
     shadow: SHADE,
     skin: (ramp, holes) => new LampSkin(ramp, holes),
-    figure: (form, kit, bare) => lampFigure(PALETTE, form, kit, bare),
+    figure: (form, kit, bare, worn) => lampFigure(PALETTE, form, kit, bare, worn),
     garden: (R) => lampGarden(PALETTE, R),
     world: (region, R) => lampWorld(PALETTE, region, R),
   }

@@ -230,6 +230,47 @@ export class Sfx {
   band(): void { if (this.ready('band', 0.06)) this.tone('sine', 620, 700, 0.05, 0.1) }
   lock(): void { if (this.ready('lock', 0.05)) this.tone('triangle', 760, 1020, 0.08, 0.2) }
   ui(): void { if (this.ready('ui', 0.03)) this.tone('triangle', 520, 660, 0.07, 0.2) }
+  // 庭を歩いている間の音
+  /** 灯火を1つ拾った */
+  pick(): void {
+    if (!this.ready('pick', 0.04)) return
+    this.tone('sine', 990, 1180, 0.12, 0.2)
+    this.tone('sine', 1480, 1560, 0.2, 0.14, 0, 0.07)
+  }
+  /** 灯籠に火がともる。first: 石灯籠 */
+  light(first: boolean): void {
+    if (!this.ready('light', 0.1)) return
+    this.noise(300, 1400, 0.8, 0.4, 0.26, 0, 0, 0.16)
+    const notes = first ? [294, 440, 587, 880] : [440, 587]
+    notes.forEach((f, i) => this.tone('sine', f, f, 0.9, 0.16, 0, 0.14 + i * 0.1, 0.05))
+  }
+  /** 火種が、別の1体に移った */
+  swap(): void {
+    if (!this.ready('swap', 0.05)) return
+    this.noise(700, 2200, 1, 0.16, 0.16, 0, 0, 0.05)
+    this.tone('sine', 560, 840, 0.14, 0.2, 0, 0.04)
+  }
+  /** 道をふさぐ物がくだけた */
+  smash(): void {
+    if (!this.ready('smash', 0.1)) return
+    this.thump(0, 70, 0.8)
+    for (let i = 0; i < 4; i++) this.noise(1500 - i * 260, 260, 0.9, 0.16, 0.34, 0, 0.05 + i * 0.06)
+  }
+  /** つるがのびて、体を運ぶ */
+  glide(): void {
+    if (!this.ready('glide', 0.1)) return
+    this.tone('triangle', 260, 620, 0.3, 0.2)
+    this.noise(800, 2600, 1.2, 0.6, 0.16, 0, 0.1, 0.2)
+  }
+  /** 戦いを挑んだ */
+  meet(): void {
+    if (!this.ready('meet', 0.2)) return
+    this.tone('sine', 110, 82, 0.5, 0.5)
+    this.tone('triangle', 330, 330, 0.12, 0.2, 0, 0.1)
+    this.tone('triangle', 494, 494, 0.3, 0.2, 0, 0.24)
+  }
+  /** 生み出した、技を付けた */
+  gain(): void { if (this.ready('gain', 0.05)) [587, 784, 1175].forEach((f, i) => this.tone('sine', f, f, 0.3, 0.17, 0, i * 0.07)) }
   end(win: boolean): void {
     if (!this.ready('end', 0.5)) return
     const notes = win ? [392, 494, 587, 784] : [392, 349, 294, 220]

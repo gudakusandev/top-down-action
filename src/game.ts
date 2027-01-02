@@ -1,42 +1,56 @@
 import { Ai } from './sim/ai.ts'
 import { Battle } from './sim/battle.ts'
-import { Field, fresh } from './sim/field.ts'
+import { type Field, type Progress, fresh } from './sim/field.ts'
 import { loadRegion } from './sim/region.ts'
-import { loadGrowth } from './sim/roster.ts'
+import { type Roster, loadGrowth } from './sim/roster.ts'
 import { Crew } from './sim/squad.ts'
 import { makeRng } from './sim/math.ts'
 import { duel, randomTeam, shuffled, swarmBattle, teamBattle } from './sim/teams.ts'
 import { loadData } from './sim/data.ts'
-import type { Input, SimEvent, Unit } from './sim/types.ts'
+import type { Input, Unit } from './sim/types.ts'
 import { NO_INPUT } from './sim/types.ts'
 import { View } from './render/view.ts'
 import { PALETTE, makeLook } from './render/look/index.ts'
 import { Pad } from './input/pad.ts'
 import { Sfx } from './audio/sfx.ts'
+import { cue } from './audio/cues.ts'
+import { Journey } from './journey.ts'
+import { clearSave, loadSave } from './save.ts'
+import { Buttons } from './ui/buttons.ts'
 import { Hud } from './ui/hud.ts'
+import { homeSheet } from './ui/field.ts'
 import { Menu } from './ui/menu.ts'
+import { Sheet } from './ui/sheet.ts'
 import { Stage } from './ui/stage.ts'
 import { Tuning } from './ui/tuning.ts'
+import { WalkHud } from './ui/walk.ts'
 
 const TICK = 1 / 60
 /** 遊ぶ人の側 */
 const MINE = 0
-type State = 'menu' | 'play' | 'paused' | 'over'
+/** home: はじめの画面 / menu: 対戦を選ぶ画面 / over: 決着の後の、結果の画面 */
+type State = 'home' | 'menu' | 'play' | 'paused' | 'over'
 const el = (id: string): HTMLElement => document.getElementById(id)!
 
-/** 対戦の進行。計算(sim)を1/60秒ずつ進め、起きたことを表示と音に配る */
+/** 全体の進行。計算(sim)を1/60秒ずつ進め、起きたことを表示と音に配る。庭を歩く間のことは Journey に任せる */
 export class Game {
   data = loadData()
+  growth = loadGrowth()
+  region = loadRegion()
   stage = new Stage(el('stage'))
   pad = new Pad(this.stage, el('pad'), this.data.rules.view.pitchDeg)
   sfx = new Sfx()
-  hud = new Hud(el('hud'), this.pad.buttons)
+  buttons = new Buttons(this.pad.buttons)
+  hud = new Hud(el('hud'), this.buttons)
+  walk = new WalkHud(el('walk'), this.buttons)
+  sheet = new Sheet(el('sheet'))
   tuning = new Tuning(el('tuning'), this.data)
   menu = new Menu(el('menu'), this.data)
   view = new View(el('view') as HTMLCanvasElement, this.data, makeLook())
   battle!: Battle
-  field: Field | null = null
-  state: State = 'menu'
+  /** 庭を歩いている間の進行。対戦では null */
+  journey: Journey | null = null
+  state: State = 'home'
   fps = 60
   /** AIが動かす側。遊ぶ人の側は入れない */
   private crews: Crew[] = []
@@ -63,12 +77,14 @@ export class Game {
       if (c === 'menu') this.toMenu()
       if (c === 'tune') this.tuning.open()
       if (c === 'sound') this.sfx.enabled = this.menu.choice.sound
+      if (c === 'home') this.toHome()
     }
+    this.sheet.onTap = () => { this.sfx.unlock(); this.sfx.ui() }
     this.tuning.onClose = () => { if (this.state === 'menu') this.menu.top() }
     el('pause').addEventListener('click', () => this.pause())
     for (const t of ['pointerdown', 'pointerup', 'touchend']) addEventListener(t, () => this.sfx.unlock(), { capture: true })
-    document.addEventListener('visibilitychange', () => { if (document.hidden) this.pause() })
-    this.toMenu()
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { if (this.state !== 'home') this.journey?.save(); this.pause() } })
+    this.toHome()
   }
 
   private resize(): void {
@@ -84,14 +100,27 @@ export class Game {
     for (const [k, v] of Object.entries({ ink: p.ground[0], panel: p.ground[1], button: p.ground[3], line: p.ground[5], text: p.text, soft: p.species.stone[3], ally: p.ally, enemy: p.enemy, danger: p.danger, 'ink-rgb': rgb(p.ground[0]), 'panel-rgb': rgb(p.ground[1]), 'text-rgb': rgb(p.text) })) s.setProperty(`--${k}`, v)
   }
 
-  private show(playing: boolean): void {
-    this.pad.enabled = playing
+  get field(): Field | null { return this.journey?.field ?? null }
+
+  /** 遊んでいる間に重ねる物。walk: 歩いている間 / fight: 戦っている間 */
+  show(mode: 'walk' | 'fight' | null): void {
+    this.pad.enabled = mode !== null
     this.pad.release()
-    for (const id of ['hud', 'pad', 'pause']) el(id).hidden = !playing
+    el('hud').hidden = mode !== 'fight'
+    el('walk').hidden = mode !== 'walk'
+    for (const id of ['pad', 'pause']) el(id).hidden = mode === null
+  }
+
+  /** 音のあり・なしを切り替える */
+  mute(): void {
+    const c = this.menu.choice
+    c.sound = this.sfx.enabled = !c.sound
+    this.menu.save()
   }
 
   /** bare: 見分けの試験。型の名前と色と飾りを隠す */
   load(b: Battle, bare = false): void {
+    this.journey = null
     this.battle = b
     this.view.bare = bare
     this.view.reset(b, MINE)
@@ -99,30 +128,54 @@ export class Game {
     this.acc = 0
   }
 
-  /** 決めた場所から歩き始める(場面の撮影用) */
-  visit(at: { x: number; z: number; form?: string; lit: string[]; gone: string[] }): Field {
-    const region = loadRegion()
-    const p = fresh(this.data, region)
+  /** 決めた場所から歩き始める(場面の撮影用)。roster: 持ち物を書き換える */
+  visit(at: { x: number; z: number; form?: string; lit: string[]; gone: string[] }, roster: (r: Roster) => void = () => {}): Field {
+    const p = fresh(this.data, this.region)
     Object.assign(p, { x: at.x, z: at.z, lit: at.lit, gone: at.gone })
     if (at.form) p.roster.yomori[0].form = at.form
-    const f = this.field = new Field(this.data, loadGrowth(), region, p)
-    this.battle = f.battle
-    this.view.roam(f)
-    this.state = 'play'
+    roster(p.roster)
+    this.roam(p)
+    this.play()
+    return this.field!
+  }
+
+  tickField(input: Input): void { this.journey!.tick(input) }
+
+  /** 庭を組み立てる */
+  private roam(p: Progress): void {
+    const j = this.journey = new Journey(this, p)
+    this.battle = j.field.battle
+    this.view.bare = false
+    this.view.roam(j.field)
+    this.acc = this.endTimer = 0
+  }
+
+  /** はじめの画面。後ろには、続きの場所か、火のともった石灯籠を見せる */
+  toHome(): void {
+    const saved = loadSave(this.data, this.growth, this.region)
+    const p = saved ?? fresh(this.data, this.region)
+    if (!saved) p.lit.push(this.region.lanterns[0].id)
+    this.state = 'home'
     this.menu.hide()
-    return f
+    this.show(null)
+    this.roam(p)
+    const open = (sure: boolean): void => this.sheet.open('home', homeSheet(saved !== null, this.menu.choice.sound, sure), (d) => {
+      if (d.do === 'resume') this.play()
+      if (d.do === 'fresh') { clearSave(); this.roam(fresh(this.data, this.region)); this.walk.hush(); this.play() }
+      if (d.do === 'sure') open(true)
+      if (d.do === 'no') open(false)
+      if (d.do === 'sound') { this.mute(); open(false) }
+      if (d.do === 'duel') this.toMenu()
+    })
+    open(false)
   }
 
-  tickField(input: Input): void {
-    const f = this.field!
-    f.step(input)
-    this.battle = f.battle
-    this.view.onEvents(f.battle, f.battle.events)
-  }
-
+  /** 対戦を選ぶ画面 */
   toMenu(): void {
     this.state = 'menu'
-    this.show(false)
+    this.journey = null
+    this.sheet.close()
+    this.show(null)
     this.demo()
     this.menu.top()
   }
@@ -158,27 +211,40 @@ export class Game {
     this.play()
   }
 
-  private play(): void {
+  /** 開いている画面を閉じて、遊びを続ける */
+  play(): void {
     this.menu.hide()
-    this.show(true)
+    this.sheet.close()
+    this.show(this.field && this.field.phase !== 'fight' ? 'walk' : 'fight')
     this.state = 'play'
+  }
+
+  /** 画面を開くので、場を止める */
+  rest(): void {
+    this.state = 'paused'
+    this.show(null)
   }
 
   pause(): void {
     if (this.state !== 'play' || this.battle.over) return
-    this.state = 'paused'
-    this.show(false)
+    if (this.journey) { this.journey.pause(); return }
+    this.rest()
     this.menu.pause(Math.round(this.fps))
   }
 
   /** 1ティック進める。inputs を渡すと、その入力で動かす(場面の撮影用) */
   tick(inputs?: Input[]): void {
+    if (this.journey) {
+      if (this.state === 'home') this.journey.idle()
+      else this.journey.tick(this.pad.take())
+      return
+    }
     const b = this.battle
     b.step(inputs ?? this.inputs())
     this.view.onEvents(b, b.events)
     if (this.state !== 'play') return
     this.hud.onEvents(b, b.events, MINE)
-    for (const e of b.events) this.sound(e)
+    for (const e of b.events) cue(this.sfx, b, MINE, e)
   }
 
   private inputs(): Input[] {
@@ -189,60 +255,17 @@ export class Game {
     return out
   }
 
-  private sound(e: SimEvent): void {
-    const b = this.battle
-    const me = b.lead(MINE)
-    const at = (x: number): number => (x - me.x) / 260
-    const pan = (id: number): number => (id === me.id ? 0 : at(b.units[id].x))
-    switch (e.type) {
-      case 'moveStart': {
-        const m = b.move(e.moveId)
-        if (m.kind === 'big') this.sfx.charge(pan(e.unit), m)
-        else if (m.shape.type !== 'shot') {
-          const a = b.units[e.unit].action
-          this.sfx.swing(pan(e.unit), a.type === 'move' && b.isFaint(a.serial))
-        }
-        break
-      }
-      case 'active': {
-        const m = b.move(e.moveId)
-        if (m.kind === 'big') this.sfx.release(pan(e.unit), m)
-        else if (m.shape.type === 'shot') this.sfx.shoot(pan(e.unit), e.faint)
-        break
-      }
-      case 'blow': {
-        const w = b.blows.find((o) => o.id === e.id)
-        if (w?.echo) this.sfx.echo(at(e.x), b.isFaint(w.serial))
-        else this.sfx.burst(at(e.x), b.move(e.moveId))
-        break
-      }
-      case 'hit': this.sfx.hit(pan(e.to), b.move(e.moveId).kind === 'big', e.faint); break
-      case 'brace': this.sfx.brace(pan(e.unit)); break
-      case 'hold': this.sfx.hold(pan(e.unit)); break
-      case 'place': this.sfx.place(at(e.x), b.data.things[e.kind]); break
-      case 'break': this.sfx.crumble(at(e.x), b.data.things[e.kind]); break
-      case 'shoot': this.sfx.petal(at(e.x)); break
-      case 'block': this.sfx.block(at(e.x)); break
-      case 'dodge': this.sfx.dodge(pan(e.unit)); break
-      case 'evade': if (e.just) this.sfx.just(pan(e.unit)); else this.sfx.evade(pan(e.unit)); break
-      case 'denied': if (e.unit === me.id) { if (e.reason === 'held') this.sfx.tied(); else this.sfx.denied() } break
-      case 'band': if (e.unit === me.id) this.sfx.band(); break
-      case 'lock': if (e.unit === me.id) this.sfx.lock(); break
-      case 'enter': this.sfx.enter(pan(e.unit), b.form(b.units[e.unit]).radius / 14); break
-      case 'end': this.sfx.end(e.winner === me.team); break
-    }
-  }
-
   draw(alpha: number, dt: number): void {
     this.view.render(this.battle, alpha, dt)
-    if (this.state !== 'menu') this.hud.update(this.battle, MINE, dt, this.view.offscreen(this.battle))
+    if (this.journey) { if (this.state !== 'home') this.journey.draw(dt) }
+    else if (this.state !== 'menu') this.hud.update(this.battle, MINE, dt, this.view.offscreen(this.battle))
   }
 
   frame(now: number): void {
     const dt = Math.min(0.1, Math.max(0, (now - this.last) / 1000))
     this.last = now
     if (dt > 0) this.fps += (1 / dt - this.fps) * 0.05
-    const running = el('tuning').hidden && (this.state === 'play' || this.state === 'menu' || this.state === 'over')
+    const running = el('tuning').hidden && this.state !== 'paused'
     if (running) {
       // 決着の瞬間だけ、ゆっくり見せる
       const slow = this.battle.over && this.endTimer < 0.45 ? 0.35 : 1
@@ -252,7 +275,10 @@ export class Game {
       if (n > 6) this.acc = 0
       if (this.battle.over) {
         this.endTimer += dt
-        if (this.state === 'play' && this.endTimer > 1.3) { this.state = 'over'; this.show(false); this.menu.result(this.battle, MINE, this.view.bare) }
+        if (this.state === 'play' && this.endTimer > 1.3) {
+          if (this.journey) { this.endTimer = 0; this.journey.finish() }
+          else { this.state = 'over'; this.show(null); this.menu.result(this.battle, MINE, this.view.bare) }
+        }
         if (this.state === 'menu' && this.endTimer > 2) this.demo()
       }
     }

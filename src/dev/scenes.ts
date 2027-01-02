@@ -4,6 +4,7 @@ import { makeRng } from '../sim/math.ts'
 import type { ThingKind } from '../render/look/things.ts'
 import type { Input } from '../sim/types.ts'
 import { NO_INPUT } from '../sim/types.ts'
+import { type Roster, type Yomori, noShift } from '../sim/roster.ts'
 
 /** self, foe: 2体目からは控え。swarm なら、foe は全員が始めから場に出る。at: 置く場所。energy, hp, at, act は、場に出ている順。things: 撮る少し前に置く物 */
 interface Scene { self: string | string[]; foe: string | string[]; swarm?: boolean; gap: number; at?: [number, number][]; energy: number[]; hp?: number[]; ticks: number; act: (t: number) => Partial<Input>[]; things?: [kind: ThingKind, team: number, x: number, z: number, angle?: number][] }
@@ -73,8 +74,21 @@ function formScene(game: Game, name: string): Scene | null {
   return { self: 'togegaki', foe: id, gap, energy: [80, 100], ticks, act: (t) => [{}, t === 20 ? { [when === 'act' ? 'normal' : 'big']: true } : {}] }
 }
 
-/** 地域の場面。x, z: 立つ所 / form: 宿る型 / lit: 灯した灯籠 / gone: 取り除いた物 / walk: 歩かせる入力 / fight: 挑む相手。ticks は、挑んだ後の長さ */
-interface Place { x: number; z: number; form?: string; lit?: string[]; gone?: string[]; ticks?: number; walk?: (t: number) => Partial<Input>; fight?: string }
+/** 地域の場面。x, z: 立つ所 / form: 宿る型 / lit: 灯した灯籠 / gone: 取り除いた物 / walk: 歩かせる入力 / fight: 挑む相手。ticks は、挑んだ後の長さ / roster: 持ち物 / end: 戦いを、この結果で終わらせる / taps: その後に押すボタン */
+interface Place { x: number; z: number; form?: string; lit?: string[]; gone?: string[]; ticks?: number; walk?: (t: number) => Partial<Input>; fight?: string; roster?: (r: Roster) => void; end?: 'won' | 'lost'; taps?: string[] }
+
+const PRESS = (t: number): Partial<Input> => ({ normal: t === 4 })
+/** 少し集めて育てた後の持ち物。画面を撮るのに使う */
+const some = (r: Roster): void => {
+  const y = (id: string, form: string, o: Partial<Yomori> = {}): Yomori => ({ id, form, name: '', swaps: [], shift: noShift(), fights: 0, ...o })
+  r.embers = { stone: 3, grass: 7, bug: 5, moon: 1 }
+  r.known = ['near:scratch', 'near:fend', 'near:shade', 'mid:whip', 'mid:hop', 'mid:roll', 'far:seeds', 'far:needle', 'far:skip', 'far:rockfall', 'far:comet']
+  r.yomori = [y('y1', 'shigeri', { name: 'こけ丸', fights: 12 }), y('y2', 'hanekake', { fights: 4 }), y('y3', 'togegaki'), y('y4', 'hagureboshi', { shift: { ...noShift(), hp: -10, power: 10 } }), y('y5', 'itomaki')]
+  r.party = ['y1', 'y2']
+  r.lead = 'y1'
+  r.next = 6
+}
+const POST = { x: 312, z: 586, lit: ['front', 'pond'], roster: some, ticks: 30, walk: PRESS }
 export const PLACES: Record<string, Place> = {
   f_start: { x: 330, z: 640 },
   f_lantern: { x: 312, z: 586, lit: ['front'] },
@@ -92,20 +106,48 @@ export const PLACES: Record<string, Place> = {
   f_meet: { x: 600, z: 590, fight: 'wing', ticks: 20 },
   f_fight: { x: 1260, z: 340, form: 'togegaki', fight: 'roller', ticks: 90 },
   f_fight_dark: { x: 1760, z: 320, form: 'togegaki', fight: 'under', ticks: 90 },
+  f_hint: { x: 440, z: 210, roster: some },
+  f_say: { x: 312, z: 586, ticks: 40, walk: PRESS },
+  f_party: { x: 860, z: 700, lit: ['front'], roster: some },
+  // 開く画面
+  ui_meet: { x: 600, z: 590, ticks: 30, walk: PRESS },
+  ui_meet_pack: { x: 1300, z: 650, roster: some, ticks: 30, walk: PRESS },
+  ui_won: { x: 600, z: 590, fight: 'wing', ticks: 60, end: 'won' },
+  ui_lost: { x: 600, z: 590, fight: 'wing', ticks: 60, end: 'lost' },
+  ui_party: { ...POST, taps: ['[data-value=party]'] },
+  ui_party_add: { ...POST, taps: ['[data-value=party]', '[data-pick=y3]'] },
+  ui_make: { ...POST, taps: ['[data-value=make]', '[data-form=tsurubane]'] },
+  ui_made: { ...POST, taps: ['[data-value=make]', '[data-form=hanekake]', '[data-do=make]'] },
+  ui_tune: { ...POST, taps: ['[data-value=tune]'] },
+  ui_tune_mid: { ...POST, taps: ['[data-value=tune]', '[data-slot="near:normal"]'] },
+  ui_share: { ...POST, taps: ['[data-value=tune]', '[data-pick=y4]', '[data-slot=share]'] },
+  ui_practice: { ...POST, taps: ['[data-value=practice]', '[data-form=togegaki]'] },
+  ui_travel: { ...POST, taps: ['[data-value=travel]'] },
   f_fight_pond: { x: 1000, z: 300, form: 'hagureboshi', fight: 'full', ticks: 110 },
 }
 
 function runPlace(game: Game, s: Place): void {
-  const f = game.visit({ x: s.x, z: s.z, form: s.form, lit: s.lit ?? [], gone: s.gone ?? [] })
+  const f = game.visit({ x: s.x, z: s.z, form: s.form, lit: s.lit ?? [], gone: s.gone ?? [] }, s.roster)
   const go = (input: Partial<Input>): void => game.tickField({ ...NO_INPUT, ...input })
   for (let t = 0; t < 30; t++) { go({}); game.draw(1, 1 / 60) }
   if (s.fight) f.challenge(s.fight)
   for (let t = 0; t < (s.ticks ?? 40); t++) { go(s.walk?.(t) ?? {}); game.draw(1, 1 / 60) }
+  if (s.end) {
+    // 弱らせておいて、打ち合わせる
+    const b = f.fight!
+    for (const u of b.units) if ((u.team === 0) === (s.end === 'lost')) u.hp = 0.01
+    for (let t = 0; t < 1200 && !b.over; t++) go({ normal: s.end === 'won' && t % 20 === 0, mx: s.end === 'won' ? 1 : 0 })
+    game.journey!.finish()
+  }
+  const press = (q: string): void => document.querySelector<HTMLElement>(`#sheet ${q}`)!.click()
+  s.taps?.forEach(press)
   game.draw(1, 0)
 }
 
 export function runScene(game: Game, name: string): void {
   Math.random = makeRng(7)
+  // はじめの画面は、開いた時のまま撮る
+  if (name === 'ui_home') { for (let t = 0; t < 60; t++) { game.tick(); game.draw(1, 1 / 60) } return }
   if (PLACES[name]) { runPlace(game, PLACES[name]); return }
   const s = SCENES[name] ?? formScene(game, name)
   if (!s) return

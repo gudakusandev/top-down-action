@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { type Battle, LAND as TERRAIN } from '../sim/battle.ts'
-import type { Field } from '../sim/field.ts'
+import type { Field, Note } from '../sim/field.ts'
 import type { Band, GameData, SimEvent, Unit } from '../sim/types.ts'
 import { BANDS } from '../sim/types.ts'
 import { gapRange, trueReach } from '../sim/data.ts'
@@ -15,7 +15,7 @@ import { Fx } from './fx.ts'
 import { Particles } from './particles.ts'
 import type { Garden } from './garden.ts'
 import type { World } from './world.ts'
-import type { Look, Marks } from './look/look.ts'
+import type { Look, Marks, Species } from './look/look.ts'
 import { MARGIN } from './look/world.ts'
 
 /** 射程の線を引く広がり(片側) */
@@ -126,6 +126,8 @@ export class View {
   private camX = 0
   private camZ = 0
   private shake = 0
+  /** 次に描くときに、宿る体をひと弾みさせる */
+  private cheer = false
   private time = 0
   private sin: number
   private cos: number
@@ -246,7 +248,7 @@ export class View {
   private make(b: Battle, u: Unit): UnitView {
     const old = this.pool.get(this.keys[u.id])?.pop()
     if (old) { this.live.add(...old.parts); old.landed = u.action.type !== 'enter'; return old }
-    const v = new UnitView(this.live, new Body(b.form(u), b.data.rules.relief.enter, this.look, this.marks, this.bare), u.team === this.team ? this.marks.ally : this.marks.enemy, this.marks)
+    const v = new UnitView(this.live, new Body(b.form(u), b.data.rules.relief.enter, this.look, this.marks, this.bare, this.field?.keeper.wornOf(u.formId) ?? 0), u.team === this.team ? this.marks.ally : this.marks.enemy, this.marks)
     v.landed = u.action.type !== 'enter'
     return v
   }
@@ -268,6 +270,35 @@ export class View {
     const hx = this.width / 2
     const hz = this.height / 2 / this.sin
     return { x: clamp(at.x, hx - MARGIN.side - BUTTON_SIDE, f.region.width + MARGIN.side - hx - BUTTON_SIDE), z: clamp(at.z, hz - MARGIN.back, f.region.height + MARGIN.front - hz) }
+  }
+
+  /** 庭で起きたことの粒と揺れ */
+  onNotes(f: Field, notes: Note[]): void {
+    const rnd = (k: number): number => (Math.random() - 0.5) * k
+    const tint = (species: string, step = 3): THREE.Color => color(this.look.palette.species[species as Species][step])
+    const me = f.battle.lead(this.team)
+    for (const n of notes) {
+      if (n.type === 'pick') {
+        // 採った灯火が、宿る体へ吸い寄せられる
+        for (let i = 0; i < 9; i++) { const [x, z] = [n.x + rnd(14), n.z + rnd(14)]; this.particles.add(x, 8 + rnd(6), z, (me.x - x) * 2.6, 34 + rnd(20), (me.z - z) * 2.6, 0.34 + Math.random() * 0.14, 4, tint(n.species)) }
+      } else if (n.type === 'light') {
+        const high = n.first ? 40 : 16
+        for (let i = 0; i < (n.first ? 26 : 12); i++) this.particles.add(n.x + rnd(16), high + rnd(14), n.z + rnd(10), rnd(36), 18 + Math.random() * 46, rnd(20), 0.6 + Math.random() * 0.7, 3, this.marks.enemy)
+      } else if (n.type === 'gone') {
+        const { x, z, r, half = 0, turn = 0 } = n.gate
+        const a = (turn * Math.PI) / 180
+        for (let i = 0; i < 46; i++) {
+          const t = rnd(2) * half
+          const d = Math.sqrt(Math.random()) * r
+          const w = Math.random() * Math.PI * 2
+          this.particles.add(x + Math.cos(a) * t + Math.cos(w) * d, 4 + Math.random() * 30, z + Math.sin(a) * t + Math.sin(w) * d, Math.cos(w) * 90 * Math.random(), 30 + Math.random() * 90, Math.sin(w) * 90 * Math.random(), 0.5 + Math.random() * 0.5, 3 + Math.random() * 5, i % 3 ? tint('stone', 2) : this.marks.dust, 240)
+        }
+        this.shake = Math.max(this.shake, 5)
+      } else if (n.type === 'swap') {
+        for (let i = 0; i < 14; i++) { const w = (i / 14) * Math.PI * 2; this.particles.add(me.x + Math.cos(w) * f.form.radius, 6 + rnd(6), me.z + Math.sin(w) * f.form.radius, Math.cos(w) * 46, 40 + rnd(26), Math.sin(w) * 46, 0.32 + Math.random() * 0.16, 4, tint(f.form.main)) }
+      } else if (n.type === 'cross') this.particles.burst(me.x, 4, me.z, 0, 1, 10, 70, 3, tint('grass'))
+      if (n.type === 'swap' || n.type === 'light') this.cheer = true
+    }
   }
 
   onEvents(b: Battle, events: SimEvent[]): void {
@@ -385,6 +416,7 @@ export class View {
     }
     this.sync(b)
     const self = b.lead(this.team)
+    if (this.cheer) { this.cheer = false; this.units[self.id]?.body.cheer() }
     const f = this.focus(b, alpha)
     const k = 1 - Math.exp(-dt * 9)
     this.camX += (f.x - this.camX) * k

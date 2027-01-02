@@ -1,5 +1,5 @@
 // 指の操作を実際に流して確かめる。先に npm run build しておく。別の所に作った物を見るときは、DIST にその場所を入れる。
-// 重い機械では、名前を渡して分けて流せる(play, modes, trial, soak)
+// 重い機械では、名前を渡して分けて流せる(play, modes, trial, garden, soak)
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 const { chromium, devices } = createRequire(import.meta.url)('playwright')
@@ -13,6 +13,7 @@ async function run(device) {
   const page = await ctx.newPage()
   page.on('pageerror', (e) => check(`${device} エラーなし`, false, String(e)))
   await page.goto(url)
+  await page.tap('[data-do=duel]')
   await page.tap('[data-value=dummy]')
   await page.tap('[data-cmd=start]')
   const cdp = await ctx.newCDPSession(page)
@@ -78,6 +79,7 @@ async function modes() {
   page.on('pageerror', (e) => check('編成と群れでエラーなし', false, String(e)))
   await page.goto(url)
   const team = () => page.evaluate(() => [...document.querySelectorAll('[data-drop]')].map((b) => b.textContent.replace(/[0-9]/g, '')))
+  await page.tap('[data-do=duel]')
   await page.tap('[data-value=team]')
   while ((await team()).length) await page.tap('[data-drop="0"]')
   check('編成が空なら始められない', await page.locator('[data-cmd=start]').isDisabled())
@@ -119,6 +121,7 @@ async function trial() {
   const page = await ctx.newPage()
   page.on('pageerror', (e) => check('試験でエラーなし', false, String(e)))
   await page.goto(url)
+  await page.tap('[data-do=duel]')
   await page.tap('[data-do=trial]')
   await page.tap('[data-value=bug]')
   await page.tap('[data-value=dummy]')
@@ -144,6 +147,74 @@ async function trial() {
   await ctx.close()
 }
 
+/** 庭を歩き、灯籠を灯し、野生に挑み、手に入れ、続きから始めるまで。歩くのも押すのも、指だけで行う */
+async function garden() {
+  const ctx = await browser.newContext({ ...devices['iPhone 15 landscape'] })
+  const page = await ctx.newPage()
+  page.on('pageerror', (e) => check('庭でエラーなし', false, String(e)))
+  await page.goto(url)
+  check('初めてなら「つづきから」はない', await page.locator('[data-do=resume]').count() === 0)
+  await page.tap('[data-do=fresh]')
+  const cdp = await ctx.newCDPSession(page)
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts })
+  const state = () => page.evaluate(() => { const f = game.field; const k = f.keeper; return { x: f.me.x, z: f.me.z, phase: f.phase, act: f.act?.type ?? null, lit: f.progress.lit, embers: k.roster.embers, party: k.roster.party, lead: k.roster.lead, names: k.roster.yomori.map((y) => y.name || y.form), known: k.roster.known.length, shown: !document.getElementById('sheet').hidden } })
+  const press = async (n) => { const p = await page.evaluate((c) => { const r = document.querySelector(`.btn-${c}`).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } }, n); await page.touchscreen.tap(p.x, p.y) }
+  const [sx, sy] = [110, 230]
+  /** 左手で、そこまで歩く。近くまで来たら離す */
+  const walk = async (x, z, near) => {
+    await touch('touchStart', [{ x: sx, y: sy, id: 1 }])
+    for (let i = 0; i < 400; i++) {
+      const s = await state()
+      const d = Math.hypot(x - s.x, z - s.z)
+      if (d < near || s.phase !== 'walk') break
+      await touch('touchMove', [{ x: sx + ((x - s.x) / d) * 44, y: sy + ((z - s.z) / d) * 44, id: 1 }])
+      await page.waitForTimeout(30)
+    }
+    await touch('touchEnd', [])
+  }
+  await walk(300, 590, 24)
+  check('石灯籠のそばで、灯すことができる', (await state()).act === 'lantern', await state())
+  await press('normal')
+  await page.waitForFunction(() => game.field.progress.lit.length === 1, null, { timeout: 5000 }).then(() => check('ボタンで灯る', true), () => check('ボタンで灯る', false))
+  await press('normal')
+  const opened = await page.waitForSelector('#sheet.post', { timeout: 5000 }).then(() => true, () => false)
+  check('もう一度押すと、石灯籠の画面が開く', opened)
+  await page.tap('[data-value=tune]')
+  await page.fill('#sheet input', 'ためし')
+  await page.tap('[data-slot="far:normal"]')
+  check('付けた名前が残る', (await state()).names[0] === 'ためし', (await state()).names)
+  await page.tap('[data-value=practice]')
+  await page.tap('[data-value=dummy]')
+  await page.tap('[data-do=practice]')
+  await page.waitForFunction(() => game.field.phase === 'fight', null, { timeout: 8000 })
+  check('練習が始まる', await page.evaluate(() => !document.getElementById('hud').hidden))
+  await page.tap('#pause')
+  await page.tap('[data-do=quit]')
+  check('練習をやめると、歩く所へ戻る', (await state()).phase === 'walk' && await page.evaluate(() => !document.getElementById('walk').hidden))
+  const wild = await page.evaluate(() => { const u = game.battle.units.find((o) => o.team === 1 && game.field.spotOf(o.id)?.id === 'wing'); return { x: u.x, z: u.z } })
+  await walk(wild.x - 40, wild.z + 10, 30)
+  await press('normal')
+  check('野生のそばで押すと、戦う前の画面が開く', await page.waitForSelector('#sheet.meet', { timeout: 5000 }).then(() => true, () => false), await state())
+  const before = (await state()).embers.bug ?? 0
+  await page.tap('[data-do=go]')
+  await page.waitForFunction(() => game.field.phase === 'fight', null, { timeout: 8000 })
+  await page.evaluate(() => { const u = game.battle.units.find((o) => o.team === 1); u.hp = 0; u.action = { type: 'down', t: 0 } })
+  await page.waitForSelector('#sheet.won', { timeout: 15000 })
+  const after = await state()
+  check('勝つと、灯火が手に入る', after.embers.bug === before + 3, [before, after.embers])
+  await page.tap('[data-do=close]')
+  const z0 = await state()
+  await page.reload()
+  await page.tap('[data-do=resume]')
+  const back = await state()
+  check('開き直しても、続きから始まる', Math.hypot(back.x - z0.x, back.z - z0.z) < 30 && back.embers.bug === after.embers.bug && back.names[0] === 'ためし' && back.lit.length === 1, back)
+  await page.evaluate(() => { const k = game.field.keeper; k.roster.embers.bug = 3; k.make('hanekake'); game.field.rebuild() })
+  const from = (await state()).lead
+  await press('lock')
+  await page.waitForFunction((l) => game.field.keeper.roster.lead !== l, from, { timeout: 5000 }).then(() => check('乗り換えボタンで、仲間に乗り換わる', true), () => check('乗り換えボタンで、仲間に乗り換わる', false))
+  await ctx.close()
+}
+
 /** AI同士の対戦を何度も始め直し、エラーや、描画の部品の増え続けがないか見る */
 async function soak() {
   const page = await (await browser.newContext({ ...devices['iPhone 15 landscape'] })).newPage()
@@ -162,8 +233,23 @@ async function soak() {
   // 出る型と体数は毎回変わるので、後半の最小が、前半の最大を超えないことで見る
   check('始め直しても、描画の部品が増え続けない', Math.min(...r.slice(6)) <= Math.max(...r.slice(0, 6)), r)
   check('連続対戦でエラーなし', errors.length === 0, errors)
+  // 庭でも、灯籠を移り、挑んでは離れるのを繰り返す
+  const g = await page.evaluate(() => {
+    const seen = []
+    const f = game.visit({ x: 330, z: 640, lit: game.region.lanterns.map((l) => l.id), gone: [] })
+    const idle = { mx: 0, mz: 0, normal: false, big: false, dodge: false, lock: false }
+    const run = (n) => { for (let t = 0; t < n; t++) { game.tickField(idle); if (t % 6 === 0) game.draw(1, 0.1) } }
+    for (let i = 0; i < 4; i++) {
+      for (const l of game.region.lanterns) { f.travel(l.id); run(60) }
+      for (const s of game.region.spots) { f.challenge(s.id); run(120); f.quit(); run(12) }
+      seen.push(game.view.geometries)
+    }
+    return seen
+  })
+  check('庭を巡っても、描画の部品が増え続けない', Math.max(...g.slice(2)) <= Math.max(...g.slice(0, 2)) * 1.02, g)
+  check('庭でもエラーなし', errors.length === 0, errors)
 }
-const parts = { play: () => Promise.all([run('iPhone 15 landscape'), run('iPhone 15')]), modes, trial, soak }
+const parts = { play: () => Promise.all([run('iPhone 15 landscape'), run('iPhone 15')]), modes, trial, garden, soak }
 const only = process.argv.slice(2)
 await Promise.all(Object.keys(parts).filter((n) => !only.length || only.includes(n)).map((n) => parts[n]()))
 await browser.close()

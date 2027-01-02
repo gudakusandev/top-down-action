@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>ヨモリ</title>
-<meta name="claude:search" content="見下ろし型の対戦アクションゲーム「ヨモリ」(仮題)の試作。石灯籠の火だけがともる夜の庭で、小さなヨモリが戦う。スマホを横に持ち、左手で移動、右手の4つのボタンで戦う。相手との距離で出る技が変わる。石・草・虫・月の4つの種を組み合わせた16の型があり、型ごとに固有の大技を持つ。1対1、コストの上限内で組む編成戦、群れとの戦いを遊べる。値を変えて試す調整画面つき。">
+<meta name="claude:search" content="見下ろし型のアクションゲーム「ヨモリ」(仮題)の試作。石灯籠の火だけがともる夜の庭を歩き、灯火を集め、野生のヨモリに挑んで技を覚え、石灯籠で新しいヨモリを生み出す。スマホを横に持ち、左手で移動、右手の4つのボタンで戦う。相手との距離で出る技が変わる。石・草・虫・月の4つの種を組み合わせた16の型がある。1対1、コストの上限内で組む編成戦、群れとの戦いを選べる対戦も遊べる。進み具合は、この端末に残る。">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#0a0e13">
 </head>
@@ -16,6 +16,7 @@
     <div class="arrow"></div><div class="arrow"></div><div class="arrow"></div>
     <div class="call" hidden></div>
   </div>
+  <div id="walk" hidden><div class="me"></div><div class="purse"></div><div class="say" hidden></div><div class="spot"></div></div>
   <div id="pad" hidden>
     <div class="stick"><div class="knob"></div></div>
     <div class="btn btn-normal"><span class="kind">通常技</span><span class="move"></span></div>
@@ -25,6 +26,7 @@
   </div>
   <button class="pausebtn" id="pause" aria-label="ひと休み" hidden></button>
   <div id="menu" class="panel menu" hidden></div>
+  <div id="sheet" class="panel menu" hidden></div>
   <div id="tuning" class="panel tuning" hidden></div>
 </div>
 <script type="module" src="/src/main.ts"></script>
