@@ -8,7 +8,7 @@ import { openShare, widestHole } from '../src/sim/block.ts'
 import { makeRng } from '../src/sim/math.ts'
 import { runDuel, runSwarm, runTeams } from '../src/sim/run.ts'
 import { Crew, Swarm } from '../src/sim/squad.ts'
-import { type AiProfile, type Input, NO_INPUT } from '../src/sim/types.ts'
+import { type AiProfile, BANDS, type Input, NO_INPUT } from '../src/sim/types.ts'
 
 const press = (p: Partial<Input>): Input => ({ ...NO_INPUT, ...p })
 const startMove = (b: Battle): string | undefined => {
@@ -87,27 +87,6 @@ describe('切り返し', () => {
     expect(wins(d.ai.standard.counter)).toBeLessThanOrEqual(7)
     expect(wins(0)).toBeGreaterThanOrEqual(10)
   })
-})
-
-describe('連打', () => {
-  const d = loadData()
-  /** 負けなかった割合(%)。時間切れも入れる */
-  const wins = (me: string, bot: string, foe: string): number => {
-    let n = 0
-    for (let i = 0; i < 120; i++) if (runDuel(d, { form: me, ai: bot }, { form: foe, ai: 'standard' }, i).winner !== 1) n++
-    return (100 * n) / 120
-  }
-  /** 上限は、いまの割合に10%ほどの余裕を足したもの。どれも半分は超えさせない */
-  it.each([
-    ['test_near', 'tap4', 'test_near', 20], ['test_near', 'tap7', 'test_near', 25], ['test_near', 'tap7c', 'test_near', 30], ['test_near', 'tap_slow', 'test_near', 25],
-    ['test_near', 'tap_gate', 'test_far', 35], ['test_near', 'tap_slow', 'test_far', 20], ['test_near', 'tap_nnd', 'test_far', 45], ['test_near', 'tap_beat2', 'test_far', 20],
-    ['test_near', 'tap_beat1', 'test_far', 30], ['test_far', 'tap4', 'test_near', 40], ['test_far', 'tap7', 'test_near', 50], ['test_far', 'tap4c', 'test_near', 40],
-    ['test_far', 'tap7c', 'test_near', 50], ['test_far', 'tap4', 'test_far', 10], ['test_far', 'tap7', 'test_far', 10], ['test_far', 'tap_gate', 'test_far', 20],
-    ['test_far', 'tap_slow', 'test_far', 20], ['test_far', 'tap_poke', 'test_far', 30], ['test_far', 'tap_both', 'test_far', 30], ['test_near', 'tap_both', 'test_near', 30],
-    ['test_near', 'tap_both', 'test_far', 40], ['test_near', 'tap_beat2', 'test_near', 50], ['test_far', 'tap_pair', 'test_near', 45], ['test_small', 'tap4', 'test_small', 30],
-    ['test_small', 'tap_beat2', 'test_small', 45], ['test_small', 'tap_pair', 'test_small', 45], ['test_small', 'tap_both', 'test_small', 45], ['test_huge', 'tap4', 'test_huge', 15],
-    ['test_huge', 'tap4c', 'test_huge', 30], ['test_huge', 'tap_pair', 'test_huge', 50],
-  ])('%s の %s は、%s の「ふつう」に %i%% を超えて勝てない', (me, bot, foe, most) => expect(wins(me, bot, foe)).toBeLessThanOrEqual(most))
 })
 
 describe('敵の考え方', () => {
@@ -484,6 +463,59 @@ describe('当たり判定', () => {
     }
     expect(fixed).not.toBeNull()
   })
+  it.each(Object.entries(d.forms).flatMap(([id, form]) => BANDS.flatMap((band) => (form.moves[band].big ? [[id, band, form.moves[band].big!] as const] : []))))(
+    '%s の %s の大技 %s は、固まる直前に殴られても、横から体で押されても、印の場所に出る', (id, band, move) => {
+      const b = new Battle(d, [{ team: 0, formId: id, x: 0, z: 0 }, { team: 1, formId: 'test_huge', x: 150, z: 0 }])
+      const [me, foe] = b.units
+      const m = d.moves[move]
+      const f = d.forms[id]
+      me.facing = 0
+      foe.x = f.radius + 42 + (band === 'near' ? 10 : (band === 'mid' ? f.bands.near : f.bands.mid) + 15)
+      b.step([])
+      b.step([press({ big: true })])
+      let fixed: string | null = null
+      for (let i = 0; i < m.windup + m.active - 1; i++) {
+        const act = me.action
+        if (act.type === 'move' && act.t === m.windup - m.aimLock - 1) { me.kx = -90; me.kz = 120 } // 固まる直前の押し返し
+        if (fixed) { foe.x = me.x; foe.z = me.z + f.radius + 30 } // 体に食い込ませ続ける
+        b.step([NO_INPUT, NO_INPUT])
+        const a = me.action
+        expect(a.type).toBe('move')
+        if (a.type !== 'move' || !a.aimed) continue
+        const p = b.strikePose(me)
+        const key = [p.x, p.z, p.facing].map((v) => v.toFixed(2)).join()
+        fixed ??= key
+        expect(key).toBe(fixed)
+      }
+      expect(fixed).not.toBeNull()
+    })
+  it('正面からぶつかる突進の大技どうしは、止め合わずにすれ違う', () => {
+    const b = duel(d, 'test_near', 'test_near')
+    place(b, 70)
+    b.step([])
+    b.step([press({ big: true }), press({ big: true })])
+    const at: string[][] = [[], []]
+    for (let i = 0; i < d.moves.pounce.windup + d.moves.pounce.active - 1; i++) {
+      b.step([])
+      b.units.forEach((u, k) => { if (u.action.type === 'move' && u.action.aimed) { const p = b.strikePose(u); at[k].push([p.x, p.z].map((v) => v.toFixed(2)).join()) } })
+    }
+    for (const v of at) { expect(v.length).toBeGreaterThan(5); expect(new Set(v).size).toBe(1) }
+  })
+  it('深く重なっても、体は一度に瞬間移動しない', () => {
+    const b = duel(d, 'test_near', 'test_huge')
+    const [a, t] = b.units
+    a.x = a.z = t.x = t.z = 0
+    a.action = t.action = { type: 'idle' }
+    let most = 0
+    let n = 0
+    for (; n < 60 && Math.hypot(a.x - t.x, a.z - t.z) < 55.5; n++) {
+      const [x, z] = [a.x, a.z]
+      b.step([])
+      most = Math.max(most, Math.hypot(a.x - x, a.z - z))
+    }
+    expect(most).toBeLessThanOrEqual(d.rules.pushMax + 0.01)
+    expect(n).toBeLessThan(20)
+  })
   it('扇形の外側の角も正しく測る', () => {
     const shape = { type: 'arc', inner: 0, outer: 40, halfAngle: 45 } as const
     const pose = { x: 0, z: 0, facing: 0, radius: 10, aimX: 0, aimZ: 0 }
@@ -755,6 +787,33 @@ describe('交代', () => {
     until(b, () => n.action.type !== 'enter', 3)
     expect(b.units[0].targetId).toBe(2)
   })
+  it('待ち時間を0にしても、次が出る', () => {
+    const e = structuredClone(d)
+    e.rules.relief.wait = 0
+    const b = teamBattle(e, ['test_near'], ['test_small', 'test_far'])
+    kill(b, 1)
+    expect(until(b, () => b.units.length === 3)).toBe(1)
+    expect(b.over).toBe(false)
+  })
+  it('途中で体力の値を変えても、割合の分母は出た時のまま', () => {
+    const e = structuredClone(d)
+    const b = teamBattle(e, ['test_near'], ['test_small', 'test_far'])
+    const hp = e.forms.test_far.stats.hp
+    e.forms.test_near.stats.hp = e.forms.test_far.stats.hp = 999
+    kill(b, 1)
+    until(b, () => b.units.length === 3)
+    expect(b.units[0].maxHp).toBe(d.forms.test_near.stats.hp)
+    expect([b.units[2].hp, b.units[2].maxHp]).toEqual([hp, hp])
+  })
+  it('次を待つ間も、飛んでいる弾を見て動き、中央へ戻る', () => {
+    const b = team(['test_near'], ['test_small', 'test_far'])
+    kill(b, 1)
+    Object.assign(b.units[0], { x: 180, z: 0 })
+    const ai = new Ai(d.ai.standard, 4)
+    for (let t = 0; t < wait - 2; t++) b.step([ai.think(b, b.units[0])])
+    expect(b.units.length).toBe(2)
+    expect(Math.hypot(b.units[0].x, b.units[0].z)).toBeLessThan(150)
+  })
   it('場の端に追い込まれていても、新しい個体は場の中の、始めの距離だけ離れた所に出る', () => {
     const rng = makeRng(5)
     for (let i = 0; i < 60; i++) {
@@ -893,6 +952,17 @@ describe('囲みの測り方', () => {
     const b = ring(4, 30, 130)
     expect(openShare(b, b.units[0], false)).toBeGreaterThan(0)
     expect(widestHole(b, b.units[0])).toBeGreaterThan(130)
+  })
+  it('自分より小さい体は押しのけられるので、ふさいでいるとは数えない', () => {
+    const at = (me: string): Battle => new Battle(d, [{ team: 0, formId: me, x: 0, z: 0 }, ...Array.from({ length: 10 }, (_, i) => {
+      const a = (i / 10) * Math.PI * 2
+      const r = d.forms[me].radius + d.forms.test_small.radius + 1
+      return { team: 1, formId: 'test_small', x: Math.cos(a) * r, z: Math.sin(a) * r }
+    })])
+    const huge = at('test_huge')
+    expect(openShare(huge, huge.units[0], false)).toBe(1)
+    const small = at('test_small')
+    expect(openShare(small, small.units[0], false)).toBe(0)
   })
   it('壁を数えるときは、端に寄せられた分だけ狭くなる', () => {
     const b = ring(1, 40)

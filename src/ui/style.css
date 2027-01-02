@@ -96,6 +96,8 @@ body { position: fixed; inset: 0; }
 .slots { display: flex; gap: 6px; align-items: center; min-height: 44px; overflow-x: auto; }
 .slots .empty { font-size: 14px; }
 .panel .slot { display: flex; align-items: center; gap: 5px; padding: 0 9px; font-size: 13px; flex: none; border-color: var(--ally); }
+.slots.tight { flex-wrap: wrap; }
+.panel .tight .slot { flex: 1 1 0; min-width: 44px; max-width: 72px; justify-content: center; padding: 0 4px; }
 .slot small { color: var(--ally); font-weight: 700; }
 .chip { display: flex; align-items: center; gap: 5px; color: var(--text); font-size: 14px; white-space: nowrap; margin-right: 8px; }
 .sum { color: var(--soft); white-space: nowrap; font-variant-numeric: tabular-nums; }

@@ -3,7 +3,7 @@
   "subtitle": "第3段階(編成と群れ)",
   "modes": { "duel": "1対1", "team": "編成戦", "swarm": "群れ" },
   "menu": { "self": "自分", "foe": "相手", "level": "相手の強さ", "start": "はじめる",
-    "team": "自分の編成", "add": "加える", "limit": "上限", "order": "左から順に出る", "empty": "下の型を押して加える",
+    "team": "自分の編成", "add": "加える", "limit": "上限", "order": "左から順に出る", "drop": "押すと外れる", "cost": "数字はコスト", "empty": "下の型を押して加える",
     "roll": "相手をかえる", "pack": "群れ", "bodies": "体", "over": " 上限こえ", "tune": "調整", "sound": "音", "on": "あり", "off": "なし" },
   "levels": { "dummy": "動かない", "easy": "よわい", "standard": "ふつう", "strong": "手強い" },
   "buttons": { "normal": "通常技", "big": "大技", "dodge": "回避", "lock": "狙い替え", "noBig": "出ない", "lowEnergy": "気力不足" },

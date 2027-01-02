@@ -54,6 +54,7 @@ export class Game {
       if (c === 'tune') this.tuning.open()
       if (c === 'sound') this.sfx.enabled = this.menu.choice.sound
     }
+    this.tuning.onClose = () => { if (this.state === 'menu') this.menu.top() }
     el('pause').addEventListener('click', () => this.pause())
     for (const t of ['pointerdown', 'pointerup', 'touchend']) addEventListener(t, () => this.sfx.unlock(), { capture: true })
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.pause() })
@@ -100,7 +101,9 @@ export class Game {
   }
 
   start(): void {
+    this.menu.fit()
     const c = this.menu.choice
+    if (c.mode !== 'duel' && !c.team.length) { this.toMenu(); return }
     const d = this.data
     this.seed = (Date.now() % 1e6) + 1
     this.crews = [this.crew(1 - MINE, c.level)]

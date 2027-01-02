@@ -333,6 +333,9 @@ export class View {
     const alive = u.hp > 0
     const locked = self.targetId === u.id && alive
     const ours = u.team === this.team
+    // 相手が何体もいるときは、狙っている1体だけ輪郭と足元の輪を太くして見分ける
+    const other = !ours && !locked && b.enemies(self).length > 1
+    const picked = locked && b.enemies(self).length > 1
     if (!v.landed && !(u.action.type === 'enter' && u.action.t < b.data.rules.relief.enter * LAND)) {
       v.landed = true
       const n = Math.round(form.radius * 0.9)
@@ -343,11 +346,11 @@ export class View {
       this.shake = Math.max(this.shake, form.radius / 12)
     }
     v.energy = lerp(v.energy, u.energy / b.data.rules.energy.max, 1 - Math.exp(-dt * 18))
-    v.body.update(u, (id) => b.move(id), alpha, dt, ours ? ALLY : ENEMY, locked, v.energy)
+    v.body.update(u, (id) => b.move(id), alpha, dt, ours ? ALLY : ENEMY, picked ? 3.2 : locked ? 2.3 : 1.25, v.energy)
 
     // 足元の輪:手前を中心に、気力の分だけ左右へ伸びる。減っても手前に残るので体に隠れない
-    const r0 = form.radius + 1.5
-    const r1 = form.radius + 5.5
+    const r0 = form.radius + (picked ? 3 : 1.5)
+    const r1 = r0 + (other ? 2 : picked ? 5 : 4)
     const half = Math.PI * clamp(v.energy, 0, 1)
     const wob = u.engaged ? 0 : 1
     const size = Math.sqrt(form.radius / 14)

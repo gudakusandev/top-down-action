@@ -177,7 +177,7 @@ export class Body {
     return m
   }
 
-  update(u: Unit, move: (id: string) => Move, alpha: number, dt: number, team: THREE.Color, locked: boolean, energy: number): void {
+  update(u: Unit, move: (id: string) => Move, alpha: number, dt: number, team: THREE.Color, line: number, energy: number): void {
     this.time += dt
     const goal = this.motion(u, move, alpha)
     const c = this.cur
@@ -223,7 +223,7 @@ export class Body {
     }
     const gone = a.type === 'down' && a.t > 70
     this.group.visible = !gone
-    this.outline.set(big ? DANGER : team, locked ? 2.3 : 1.25)
+    this.outline.set(big ? DANGER : team, line)
     this.outline.visible = !(a.type === 'down' && a.t > 30)
   }
 

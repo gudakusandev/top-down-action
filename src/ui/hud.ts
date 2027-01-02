@@ -54,7 +54,7 @@ export class Hud {
   private assign(b: Battle, p: Panel, x: Unit): void {
     p.unit = x.id
     p.name.textContent = b.form(x).name
-    p.lagValue = x.hp / b.form(x).stats.hp
+    p.lagValue = x.hp / x.maxHp
     p.bands.forEach((el, i) => {
       el.textContent = text.bands[BANDS[i]]
       el.classList.toggle('best', BANDS[i] === b.form(x).best)
@@ -66,7 +66,7 @@ export class Hud {
   private rest(b: Battle, p: Panel, shown: Unit, ours: boolean): void {
     const field = b.units.filter((u) => u.team === shown.team && u !== shown && u.hp > 0).map((u) => u.formId)
     const back = [...b.reserves[shown.team]]
-    if (!ours) back.sort((x, y) => cost(b.data, y) - cost(b.data, x))
+    if (!ours) back.sort((x, y) => cost(b.data, y) - cost(b.data, x) || x.localeCompare(y))
     this.put(p.rest, `${field.join()}|${back.join()}`, () => {
       p.rest.innerHTML = [...field.map((id) => formMark(b.data, id, 'out')), ...back.map((id) => formMark(b.data, id))].join('')
     })
@@ -81,7 +81,7 @@ export class Hud {
 
   private panel(b: Battle, p: Panel, u: Unit, dt: number): void {
     if (p.unit !== u.id) this.assign(b, p, u)
-    const hp = u.hp / b.form(u).stats.hp
+    const hp = u.hp / u.maxHp
     p.lagValue = Math.max(hp, p.lagValue - dt * 0.55)
     this.put(p.hp, hp.toFixed(3), (v) => { p.hp.style.transform = `scaleX(${v})` })
     // ふだんは暗く、減っている間と残りが少ないときだけ元の明るさにする。見たいときに目に入るように
@@ -94,7 +94,8 @@ export class Hud {
 
   update(b: Battle, team: number, dt: number, arrows: Arrow[]): void {
     const u = b.lead(team)
-    const t = b.target(u) ?? b.lead(1 - team)
+    // 自分が倒れて次が出るまでは、倒れる前に狙っていた相手を映し続ける
+    const t = (u.hp > 0 ? b.target(u) : b.units[u.targetId]) ?? b.lead(1 - team)
     this.panel(b, this.self, u, dt)
     this.panel(b, this.foe, t, dt)
     this.rest(b, this.self, u, true)
@@ -117,7 +118,8 @@ export class Hud {
       this.put(el, a ? `${a.x.toFixed(0)},${a.y.toFixed(0)},${a.angle.toFixed(2)},${a.danger}` : '', () => {
         el.style.display = a ? 'block' : 'none'
         if (!a) return
-        el.style.transform = `translate(${a.x}px, ${a.y}px) rotate(${a.angle}rad)`
+        // 上の端では、体力の棒と一時停止ボタンの下に出す
+        el.style.transform = `translate(${a.x}px, max(${a.y}px, calc(68px * var(--k)))) rotate(${a.angle}rad)`
         el.classList.toggle('danger', a.danger)
       })
     })
