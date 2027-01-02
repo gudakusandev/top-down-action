@@ -64,13 +64,13 @@ function moss({ k, sub }: Draft): Trim {
     place(rock(1, 7, 1, 0.1), [-31, 31, 0], [0, 0, 0.2], [14, 8, 27]),
   ]), k.sub, [0, 0, 0], { cast: false })
   const tuft = (x: number, z: number, long: number): THREE.BufferGeometry[] => [0, 1, 2, 3, 4].map((i) => aim(blade(long * (i ? 0.85 : 1.15), 7, 4, 0, 0.35, 5), [x, -2, z], i ? [Math.cos(i * 1.57 + 0.5) * 0.7, 1, Math.sin(i * 1.57 + 0.5) * 0.7] : [0.01, 1, 0]))
-  /** 並んで外へ垂れる葉。+X へ出す */
-  const drape = (n: number, long: number): THREE.BufferGeometry[] => Array.from({ length: n }, (_, i) => i - (n - 1) / 2).map((i) => aim(blade(long - Math.abs(i) * 3, 13, 5, -7, 0.6, 5), [0, 1, i * 9], [1, 0, i * 0.16]))
+  /** 並んで外へ垂れる葉。+X へ出す。体の外へ長く出すと、そばに居る小さい型が隠れる */
+  const drape = (n: number, long: number): THREE.BufferGeometry[] => Array.from({ length: n }, (_, i) => i - (n - 1) / 2).map((i) => aim(blade(long - Math.abs(i) * 2, 13, 5, -9, 0.6, 5), [0, 1, i * 9], [1, 0, i * 0.16]))
   const tufts = ([
     [[-13, 51, 0], 0, [...tuft(-10, -13, 12), ...tuft(8, -6, 14), ...tuft(-9, 5, 15), ...tuft(4, 15, 12)]],
-    [[-12, 36, 32], -Math.PI / 2, drape(3, 23)],
-    [[-12, 36, -32], Math.PI / 2, drape(3, 23)],
-    [[-30, 34, 0], Math.PI, drape(5, 36)],
+    [[-12, 36, 32], -Math.PI / 2, drape(3, 17)],
+    [[-12, 36, -32], Math.PI / 2, drape(3, 17)],
+    [[-30, 34, 0], Math.PI, drape(5, 23)],
   ] as [V3, number, THREE.BufferGeometry[]][]).map(([at, turn, leaves]) => {
     const j = k.joint(at)
     k.add(merge(leaves), turn ? k.sub : light, [0, 0, 0], { rot: [0, turn, 0], parent: j })

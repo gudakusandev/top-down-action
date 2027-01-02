@@ -7,7 +7,7 @@ const { chromium, devices } = createRequire(import.meta.url)('playwright')
 const [dir, ...picked] = process.argv.slice(2)
 const out = resolve(dir ?? 'shots/tmp')
 const all = ['sample', 'sample_big', 'lantern', 'dark', 'near', 'far', 'big_slam', 'big_pillar', 'big_ray', 'ray_fire', 'apart', 'own_big', 'both_big', 'swings', 'big_short', 'just', 'low',
-  'vs_small', 'small_dive', 'own_small', 'vs_huge', 'huge_quake', 'huge_press', 'huge_throw', 'own_huge', 'behind_huge', 'enter', 'swarm', 'swarm_big', 'swarm_behind', 'swarm_off']
+  'vs_small', 'small_dive', 'own_small', 'vs_huge', 'huge_quake', 'huge_press', 'huge_throw', 'own_huge', 'behind_huge', 'enter', 'swarm', 'swarm_big', 'swarm_behind', 'swarm_off', 'faint', 'faint_shots', 'things', 'things_on']
 const names = picked.length ? picked : all
 mkdirSync(out, { recursive: true })
 const browser = await chromium.launch()

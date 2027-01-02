@@ -163,6 +163,7 @@ b.self { color: var(--ally); } b.foe { color: var(--enemy); }
 .narrow .panel.top .cell { font-size: 12px; padding: 0 4px; gap: 3px; }
 .narrow .cell .mark { width: 22px; height: 22px; }
 .narrow .cell small b + b { margin-left: 0; }
+.cell .long { letter-spacing: -.05em; }
 .narrow .cell .long { letter-spacing: -.06em; }
 .narrow .side { font-size: 12px; line-height: 1.35; }
 .narrow .panel.top .slot { padding: 0 6px; gap: 3px; font-size: 13px; }
