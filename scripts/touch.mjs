@@ -28,6 +28,8 @@ async function run(device) {
     const end = await page.evaluate((n) => game.battle.tick + n, Math.round(ms * 0.06))
     await page.waitForFunction((t) => game.battle.tick >= t, end, { polling: 16 })
   }
+  // 押す前から毎コマ見張り、その動作が出たかを返す。描画が遅いと、後から見に行った時には終わっていることがある
+  const watch = (type) => page.waitForFunction((t) => game.battle.units[0].action.type === t, type, { polling: 'raf', timeout: 3000 }).then(() => true, () => false)
   const button = (name) => page.evaluate((n) => { const r = document.querySelector(`.btn-${n}`).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } }, name)
   const sx = W * 0.15
   const sy = H * 0.65
@@ -47,10 +49,9 @@ async function run(device) {
   const n = await button('normal')
   await touch('touchStart', [at(sx, sy, 1)])
   await touch('touchMove', [at(sx, sy - 40, 1)])
+  const moved = watch('move')
   await touch('touchStart', [at(sx, sy - 40, 1), { ...n, id: 2 }])
-  await wait(60)
-  const m = await me()
-  check(`${device} 動きながら通常技`, m.act === 'move', m)
+  check(`${device} 動きながら通常技`, await moved, await me())
   // touchEnd に渡すのは「離す指」。左手は触れたまま
   await touch('touchEnd', [{ ...n, id: 2 }])
   await wait(800)
@@ -58,10 +59,9 @@ async function run(device) {
   await wait(150)
   check(`${device} 技の後も、左手の移動が続く`, (await me()).z < z0 - 3, [z0, (await me()).z])
   const d = await button('dodge')
+  const dodged = watch('dodge')
   await touch('touchStart', [at(sx, sy - 40, 1), { ...d, id: 3 }])
-  await wait(60)
-  const g = await me()
-  check(`${device} 動きながら回避`, g.act === 'dodge', g)
+  check(`${device} 動きながら回避`, await dodged, await me())
   await touch('touchEnd', [])
   await wait(500)
   const p0 = await me()
@@ -87,6 +87,7 @@ async function modes() {
   const r = await page.evaluate(async () => {
     const b = game.battle
     const first = b.units[0]
+    for (const c of game.crews) c.think = () => {} // 相手は止めておく。ひるんでいる間に押した技は出ないことがあり、結果が運で変わるため
     first.hp = 0
     first.action = { type: 'down', t: 0 }
     const until = (f) => new Promise((ok, no) => { const end = b.tick + 400; const go = () => (f() ? ok() : b.tick > end ? no(Error('来ない')) : requestAnimationFrame(go)); go() })
