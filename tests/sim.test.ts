@@ -197,13 +197,14 @@ describe('敵の考え方', () => {
     expect(taken[1]).toBeLessThan(taken[0] * 0.6)
   })
   it('別の相手の大技には、慣れを持ち越さない', () => {
-    const hits = (practice: number): number => {
+    /** 先に1番の大技を practice 回見てから、last 番の大技が当たった回数 */
+    const hits = (practice: number, last = 2): number => {
       let n = 0
       for (let seed = 0; seed < 240; seed++) {
         const b = new Battle(d, [{ team: 0, formId: 'test_near', x: 0, z: 0 }, { team: 1, formId: 'test_near', x: 32, z: 0 }, { team: 1, formId: 'test_near', x: -32, z: 0 }])
         const brain = new Ai({ ...d.ai.standard, habit: 0.6, dodgeSkill: 0.1, wary: 0 }, seed)
         for (let k = 0; k <= practice; k++) {
-          const id = k < practice ? 1 : 2
+          const id = k < practice ? 1 : last
           const from = b.hits.length
           b.units.forEach((u, i) => { u.energy = 100; u.hp = 999; u.x = [0, 32, -32][i]; u.z = 0; u.action = { type: 'idle' }; u.staggerGuard = u.kx = u.kz = 0 })
           for (let t = 0; t < 70; t++) {
@@ -211,12 +212,14 @@ describe('敵の考え方', () => {
             const own = brain.think(b, b.units[0])
             b.step(b.units.map((u) => (u.id === 0 ? { ...own, normal: false, big: false } : press({ big: u.id === id && t === 20 }))))
           }
-          if (id === 2 && b.hits.slice(from).some((h) => h.from === 2 && h.to === 0)) n++
+          if (k === practice && b.hits.slice(from).some((h) => h.from === last && h.to === 0)) n++
         }
       }
       return n
     }
-    expect(hits(3)).toBeGreaterThan(hits(0) * 0.8)
+    const other = hits(3)
+    expect(other).toBeGreaterThan(hits(0) * 0.7)
+    expect(other).toBeGreaterThan(hits(3, 1) * 2)
   })
   it('苦手な近さに入られたら抜け出す。壁ぎわでも抜け、遠くが苦手な型は逆へ逃げない', () => {
     const dodges = (form: string, gap: number, wall: boolean): number => {

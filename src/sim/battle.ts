@@ -269,8 +269,8 @@ export class Battle {
         const m = this.move(a.moveId)
         moveScale = m.moveScale
         if (!a.aimed && a.t >= m.windup - m.aimLock) {
-          // 固める直前に、もう一度だけ相手の方へ向く。一度に向ききれる角度は型の速さまで
-          this.turn(u, input)
+          // 固める直前に、一度だけ大きく向き直る。すばやい型は向ききり、鈍い型は背中を取られたまま
+          this.turn(u, input, this.data.rules.aimTurnTicks)
           const aim = this.computeAim(u, m)
           a.aimed = true
           a.aimX = aim.x
@@ -345,11 +345,11 @@ export class Battle {
   }
 
   /** ロック中の相手の方へ、型の速さで向きを変える。相手が居なければ、歩く向きへ */
-  private turn(u: Unit, input: Input): void {
+  private turn(u: Unit, input: Input, ticks = 1): void {
     const t = this.target(u)
     const walking = Math.hypot(input.mx, input.mz) > 0.1
     const want = t ? Math.atan2(t.z - u.z, t.x - u.x) : walking ? Math.atan2(input.mz, input.mx) : u.facing
-    const max = this.form(u).stats.turn * DT
+    const max = this.form(u).stats.turn * DT * ticks
     u.facing += clamp(angleDiff(u.facing, want), -max, max)
   }
 

@@ -237,6 +237,10 @@ export const BOTS: Record<string, (data: GameData, seed: number) => Brain> = {
   // 「2発、一拍、回避」「1発、一拍、回避」を一定の速さで。回避で大技をすり抜け続ける
   tap_beat2: (_, s) => new Tapper(s, { hz: 3.3, angle: 0, keys: 'NN_D' }),
   tap_beat1: (_, s) => new Tapper(s, { hz: 3.3, angle: 5, keys: 'N_D' }),
+  /** 3回突いて、2拍待って、すり抜ける。体の後ろへ回ると反撃が空を切っていたときに、よく勝てた */
+  tap_slip: (_, s) => new Tapper(s, { hz: 6.1, angle: 0, keys: 'NNN__DN' }),
+  /** 近づいたら、2つ同時に押すのを一拍おきに */
+  tap_bite: (_, s) => new Tapper(s, { hz: 9.2, angle: 5, from: 50, keys: 'A_' }),
   // 下がりながら、技のボタンを2つとも同時に
   tap_pair: (_, s) => new Tapper(s, { hz: 9, angle: 155, keys: 'A' }),
   player: (_, s) => new Player(s),

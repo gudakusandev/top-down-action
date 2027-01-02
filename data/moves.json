@@ -69,7 +69,7 @@
   },
   "bite": {
     "name": "かみ砕き", "kind": "big", "cost": 42, "power": 29,
-    "windup": 28, "active": 3, "recovery": 26, "aimLock": 10,
+    "windup": 28, "active": 3, "recovery": 34, "aimLock": 10,
     "shape": { "type": "arc", "inner": 0, "outer": 31, "halfAngle": 45 },
     "stun": 24, "knock": 30, "hitstop": 7, "moveScale": 0.35
   },

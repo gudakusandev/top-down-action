@@ -53,7 +53,7 @@ async function levels(): Promise<void> {
   res.forEach((t, i) => console.log(`| ${name(rows[i][0])} | ${LEVEL[rows[i][1]]} | ${LEVEL[rows[i][2]]} | ${pct(t.win / t.n)} |`))
 }
 
-const TAPS = ['tap4', 'tap7', 'tap4c', 'tap7c', 'tap_gate', 'tap_slow', 'tap_nnd', 'tap_poke', 'tap_big', 'tap_dive', 'tap_flee', 'tap_stroll', 'tap_any', 'tap_both', 'tap_beat2', 'tap_beat1', 'tap_pair']
+const TAPS = ['tap4', 'tap7', 'tap4c', 'tap7c', 'tap_gate', 'tap_slow', 'tap_nnd', 'tap_poke', 'tap_big', 'tap_dive', 'tap_flee', 'tap_stroll', 'tap_any', 'tap_both', 'tap_beat2', 'tap_beat1', 'tap_slip', 'tap_bite', 'tap_pair']
 const MASH = ['mash_in', 'mash_best', 'mash_mid', 'mash_dodge', 'mash_ai']
 /** 相手を見ない連打と、考えて動く人の代わり。費用が同じ組だけ */
 async function mash(ai: string): Promise<void> {

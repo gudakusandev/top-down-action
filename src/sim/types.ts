@@ -67,11 +67,13 @@ export interface Rules {
   /** size: 吹き飛ぶ距離に、撃つ側と受ける側の大きさの比の平方根を掛ける。その下限と上限 */
   stagger: { guardTicks: number; knockDecay: number; size: { min: number; max: number } }
   dodge: { cost: number; ticks: number; invuln: number; recovery: number; distance: number; just: JustDodge }
+  /** 攻撃範囲を固める直前に、向き直れる量。型の向きを変える速さの、何ティック分か */
+  aimTurnTicks: number
   /** ロック切り替えは、まず一番近い敵へ。この間にもう一度押すと、時計回りで次の敵へ移る */
   lockCycleTicks: number
-  /** wait: 倒れてから次が出るまで / enter: 出てくる間。無敵で、何もできない */
   /** 重なった体が、1ティックに押し戻される長さの上限 */
   pushMax: number
+  /** wait: 倒れてから次が出るまで / enter: 出てくる間。無敵で、何もできない */
   relief: { wait: number; enter: number }
   /** limits: 合計コストの上限(最初、終盤) / max: 編成の体数の上限 */
   team: { limits: number[]; max: number }

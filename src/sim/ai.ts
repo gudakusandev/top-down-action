@@ -483,7 +483,7 @@ export class Ai implements Brain {
     const d = Math.hypot(foe.x - me.x, foe.z - me.z) || 1
     const slack = s.type === 'arc' ? (s.halfAngle * Math.PI) / 180 : Math.atan2(halfWidth(m) + f * 0.6, d)
     const off = Math.abs(angleDiff(me.facing, Math.atan2(foe.z - me.z, foe.x - me.x)))
-    return off - (b.form(me).stats.turn / 60) * (m.windup - m.aimLock) <= slack
+    return off - (b.form(me).stats.turn / 60) * (m.windup - m.aimLock + b.data.rules.aimTurnTicks) <= slack
   }
 
   /** いま出すと、何体に当たりそうか */
