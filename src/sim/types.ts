@@ -86,6 +86,8 @@ export interface Rules {
 export interface AiProfile {
   idle: boolean
   reaction: number
+  /** 殴られてから、切り返しを押すまで(ティック)。身構えているので、見て反応するより短くてよい */
+  reflex: number
   dodgeSkill: number
   interval: number[]
   normalEnergy: number
@@ -104,6 +106,8 @@ export interface AiProfile {
   dashOut: number
   /** ひるみが解けた直後に切り返す割合。大技が届けば大技、届かなければ通常技 */
   counter: number
+  /** 相手が攻め続けていない間は、切り返す割合にこれを掛ける。1なら、いつも同じ割合で返す */
+  calm: number
   /** 自分の技が当たったとき、間を置かずに続ける割合 */
   follow: number
   /** 切り返しの出るタイミングの散らばり。0 はいつも最速 */

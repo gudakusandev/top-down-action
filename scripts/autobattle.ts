@@ -55,19 +55,21 @@ async function levels(): Promise<void> {
 
 const TAPS = ['tap4', 'tap7', 'tap4c', 'tap7c', 'tap_gate', 'tap_slow', 'tap_nnd', 'tap_poke', 'tap_big', 'tap_dive', 'tap_flee', 'tap_stroll', 'tap_any', 'tap_both', 'tap_beat2', 'tap_beat1', 'tap_slip', 'tap_bite', 'tap_pair']
 const MASH = ['mash_in', 'mash_best', 'mash_mid', 'mash_dodge', 'mash_ai']
-/** 相手を見ない連打と、考えて動く人の代わり。費用が同じ組だけ */
+/** 人の代役。反応の遅れと押し間違いが多い順 */
+const PEOPLE = ['rookie', 'learner', 'player']
+/** 相手を見ない連打と、人の代役。費用が同じ組だけ */
 async function mash(ai: string): Promise<void> {
   const pairs = FORMS.flatMap((a) => FORMS.filter((b) => data.forms[a].cost === data.forms[b].cost).map((b): [string, string] => [a, b]))
-  const bots = [...TAPS, ...(ai === 'easy' ? [] : MASH), 'player']
+  const bots = [...TAPS, ...(ai === 'easy' ? [] : MASH), ...PEOPLE]
   const res = await battles(pairs.flatMap(([a, b]) => bots.map((m) => duel(a, m, b, ai))))
-  head(`連打で「${LEVEL[ai]}」に勝てるか`, '自分', '相手', '指の連打で最高', '機械の連打で最高', '考えて動く人')
+  head(`連打で「${LEVEL[ai]}」に勝てるか`, '自分', '相手', '指の連打で最高', '機械の連打で最高', '初めての人の代役', '慣れてきた人の代役', '考えて動く人の代役')
   pairs.forEach(([a, b], i) => {
     const row = bots.map((m, k) => ({ m, w: res[i * bots.length + k].win / N }))
     const top = (among: string[]): string => {
       const v = row.filter((r) => among.includes(r.m)).sort((p, q) => q.w - p.w)[0]
       return v ? `${pct(v.w)}(${v.m})` : '-'
     }
-    console.log(`| ${name(a)} | ${name(b)} | ${top(TAPS)} | ${top(MASH)} | ${top(['player'])} |`)
+    console.log(`| ${name(a)} | ${name(b)} | ${top(TAPS)} | ${top(MASH)} | ${PEOPLE.map((m) => pct(row.find((r) => r.m === m)!.w)).join(' | ')} |`)
   })
 }
 

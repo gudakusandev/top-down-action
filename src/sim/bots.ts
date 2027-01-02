@@ -208,6 +208,131 @@ class Player implements Brain {
   }
 }
 
+export interface Habit {
+  /** 相手の動きに気づいて指が動くまで(ティック)と、そのばらつき */
+  late: number
+  spread: number
+  /** 大技に気づいて、よけようとする割合 */
+  dodge: number
+  /** よける時の、押す瞬間のずれ(ティック) */
+  slip: number
+  /** 距離の読み違い */
+  blur: number
+  /** 続けて押す回数の上限 */
+  greed: number
+  /** 攻めた後に間を置く長さ(ティック) */
+  rest: [number, number]
+  /** 大技の空振りを見て、攻めに行く割合。殴られた直後に大技を押す割合 */
+  punish: number
+  counter: number
+}
+
+/** 慣れていない人の代わり。気づくのが遅く、距離も読み違え、押しすぎ、殴られると慌てる */
+export class Rookie implements Brain {
+  private rng: () => number
+  private h: Habit
+  private seen: (Look & { x: number; z: number })[] = []
+  private way = { f: 1, s: 0, until: 0 }
+  private late: number
+  private left = 0
+  private next = 40
+  private plan = new Map<number, number>()
+  private judged = -1
+  private shots = new Map<number, number>()
+  private reeled = false
+  private panic: { at: number; key: 'N' | 'B' | 'D' } | null = null
+  private tired = false
+  private big = false
+  constructor(seed: number, h: Habit) {
+    this.rng = makeRng(seed)
+    this.h = h
+    this.late = h.late
+  }
+  private between(a: number, b: number): number { return a + this.rng() * (b - a) }
+  think(b: Battle, me: Unit): Input {
+    const foe = b.target(me)
+    if (me.hp <= 0 || !foe) return NO_INPUT
+    const h = this.h
+    const fa = foe.action
+    this.seen.push({ ...(fa.type === 'move' ? { moveId: fa.moveId, serial: fa.serial, t: fa.t } : { moveId: null, serial: 0, t: 0 }), x: foe.x, z: foe.z })
+    if (this.seen.length > 70) this.seen.shift()
+    const past = (n: number) => this.seen[Math.max(0, this.seen.length - 1 - Math.round(n))]
+    const old = past(this.late)
+    // 位置は先を読んで追えるので、気づきの遅れの半分だけ遅れて見える
+    const at = past(this.late / 2)
+    const form = b.form(me)
+    const gap = Math.max(0, Math.hypot(at.x - me.x, at.z - me.z) - form.radius - b.form(foe).radius)
+    if (b.tick >= this.way.until) {
+      // 親指の向きは、ときどきしか変えない
+      this.late = Math.max(8, h.late + this.between(-h.spread, h.spread))
+      const goal = bandGoal(form, form.best) + this.between(-h.blur, h.blur)
+      const f = this.tired ? -1 : Math.abs(gap - goal) < 12 ? 0 : Math.sign(gap - goal)
+      this.way = { f, s: this.between(-0.7, 0.7), until: b.tick + this.between(10, 24) }
+      const e = me.energy / b.data.rules.energy.max
+      if (e < 0.2) this.tired = this.rng() < 0.5
+      else if (e > 0.55) this.tired = false
+    }
+    let out = walk(me, foe, this.way.f, this.way.s)
+    // 弾は、気づいたら横へ歩いてよける
+    for (const s of b.shots) {
+      if (s.team === me.team || s.age < this.late) continue
+      if (!this.shots.has(s.id)) this.shots.set(s.id, this.rng() < h.dodge ? (this.rng() < 0.5 ? 1 : -1) : 0)
+      const k = this.shots.get(s.id)!
+      if (k && (me.x - s.x) * s.dx + (me.z - s.z) * s.dz > 0) out = walk(me, foe, this.way.f * 0.4, k)
+    }
+    const slot = b.currentMoves(me)
+    const reach = gapRange(b.move(slot.normal), form.radius).max
+
+    const m = old.moveId ? b.move(old.moveId) : null
+    if (m?.kind === 'big') {
+      let when = this.plan.get(old.serial)
+      if (when === undefined) {
+        const danger = gap < gapRange(m, b.form(foe).radius).max + 30 && this.rng() < h.dodge
+        when = danger ? b.tick - this.late - old.t + m.windup - 6 + this.between(-h.slip, h.slip) : Infinity
+        this.plan.set(old.serial, when)
+      }
+      if (b.tick >= when) {
+        this.plan.set(old.serial, Infinity)
+        const k = this.rng()
+        return { ...walk(me, foe, k < 0.4 ? -1 : k < 0.8 ? 0.2 : 1, k < 0.4 ? 0 : this.rng() < 0.5 ? 1 : -1), dodge: true }
+      }
+      if (when < Infinity) return out
+      // 空振りを見たら、攻めに行く
+      if (old.t > m.windup && this.judged !== old.serial) {
+        this.judged = old.serial
+        if (this.rng() < h.punish) { this.next = b.tick; this.left = 2; this.way = { f: 1, s: 0, until: b.tick + 20 }; this.big = this.rng() < 0.4 }
+      }
+    }
+    if (me.action.type !== 'stun') this.reeled = false
+    else if (!this.reeled) {
+      this.reeled = true
+      const k = this.rng()
+      const key = k < h.counter ? 'B' : k < h.counter + 0.25 ? 'D' : k < h.counter + 0.55 ? 'N' : null
+      this.panic = key && { at: b.tick + this.late * this.between(0.7, 1.1), key }
+    }
+    if (this.panic && b.tick >= this.panic.at) {
+      const { key } = this.panic
+      this.panic = null
+      if (key === 'D') return { ...walk(me, foe, -1, this.between(-1, 1)), dodge: true }
+      if (key === 'B') return { ...out, big: true }
+      this.left = Math.max(this.left, 2)
+      this.next = b.tick
+    }
+    if (b.tick >= this.next && gap <= reach + this.between(-h.blur, h.blur) / 2) {
+      if (this.left <= 0) {
+        if (this.tired) return out
+        this.left = 1 + Math.floor(this.rng() * h.greed)
+        this.big = slot.big !== null && me.energy >= b.move(slot.big).cost && this.rng() < 0.25
+      }
+      out.normal = !this.big
+      out.big = this.big
+      this.big = false
+      this.next = b.tick + (--this.left > 0 ? this.between(11, 17) : this.between(...h.rest))
+    }
+    return out
+  }
+}
+
 export const BOTS: Record<string, (data: GameData, seed: number) => Brain> = {
   /** 指の連打。1秒に4回と7回。c は回り込みながら */
   tap4: (_, s) => new Tapper(s, { hz: 4 }),
@@ -244,6 +369,9 @@ export const BOTS: Record<string, (data: GameData, seed: number) => Brain> = {
   // 下がりながら、技のボタンを2つとも同時に
   tap_pair: (_, s) => new Tapper(s, { hz: 9, angle: 155, keys: 'A' }),
   player: (_, s) => new Player(s),
+  /** 遊び始めの人と、少し慣れた人 */
+  rookie: (_, s) => new Rookie(s, { late: 27, spread: 6, dodge: 0.5, slip: 9, blur: 14, greed: 4, rest: [20, 50], punish: 0.3, counter: 0.1 }),
+  learner: (_, s) => new Rookie(s, { late: 21, spread: 5, dodge: 0.7, slip: 6, blur: 9, greed: 3, rest: [16, 40], punish: 0.55, counter: 0.35 }),
   /** 大きく遅い相手の背中へ回り込む人 */
   flanker: (_, s) => new Player(s, true),
   /** 前へ歩きながら連打 */

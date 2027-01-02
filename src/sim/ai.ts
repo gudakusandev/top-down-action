@@ -20,6 +20,11 @@ const WARY = 0.95
 const DEADLY = 0.35
 /** 通常技の構えがこれより長い(ティック)距離では、相手の大技を止めに行っても間に合わない */
 const SLOW = 13
+/** 相手が技を出している時間の割合を、およそこの長さ(ティック)でならして見る */
+const MEMO = 70
+/** その割合がここから上なら、攻め続けられているとみなし始める。幅 RUSH で、切り返す割合が最大になる */
+const BUSY = 0.5
+const RUSH = 0.12
 /** 止められない大技を、よける割合の上乗せ */
 const HELPLESS = 0.4
 /** 狙っていない敵が、これより近ければ離れる(縁から縁) */
@@ -68,6 +73,8 @@ export class Ai implements Brain {
   /** 切り返しを、間に合う範囲でどれだけ遅らせるか。0〜1 */
   private lag = 0
   private reeled = false
+  /** 相手が最近、技を出していた時間の割合。攻め続けるほど1に近づく */
+  private heat = 0
   private lastHits = 0
   private lastHitTick = 0
   private hurtTick = 0
@@ -123,6 +130,7 @@ export class Ai implements Brain {
       this.lastHitTick = at
       if (free !== null && this.rng() < this.profile.follow) this.nextAttack = Math.min(this.nextAttack, Math.max(free, b.tick))
     }
+    this.heat += ((old.moveId ? 1 : 0) - this.heat) / MEMO
     this.watchThreats(b, me, out)
     this.relock(b, me, gap, out)
 
@@ -153,13 +161,13 @@ export class Ai implements Brain {
     if (me.action.type === 'stun') this.reeled = true
     else if (this.reeled) {
       this.reeled = false
-      this.back = this.rng() < this.profile.counter
+      this.back = this.rng() < this.profile.counter * clamp((this.heat - BUSY) / RUSH, this.profile.calm, 1)
       this.lag = this.rng() * this.profile.vary
     }
     if (me.staggerGuard === 0) this.back = false
-    // 殴られたと気づくのも、反応の遅れの後
+    // 切り返しは、身構えて待っているので、見て反応するより早く押せる
     // よけると決めた技が来ている間は、切り返しより先によける
-    const ready = !this.evade && (this.back ? b.tick >= this.hurtTick + this.profile.reaction : b.tick >= this.nextAttack)
+    const ready = !this.evade && (this.back ? b.tick >= this.hurtTick + this.profile.reflex : b.tick >= this.nextAttack)
     // 出てくる途中の相手には当たらないので、撃たない
     if (me.action.type === 'idle' && !out.dodge && ready && foe.action.type !== 'enter' && order?.attack !== false) this.attack(b, me, foe, old, gap, ex, order?.big !== false, out)
     return out

@@ -91,6 +91,11 @@ describe('切り返し', () => {
 
 describe('敵の考え方', () => {
   const d = loadData()
+  // 仕組みの確認なので、強さの調整で結果が変わらないよう、値を固定する
+  Object.assign(d.ai.standard, {
+    reaction: 15, reflex: 15, dodgeSkill: 0.3, interval: [8, 26], normalEnergy: 0.35, hold: 0.9, bigEnergy: 0.62, bigChance: 0.1, counter: 0.7, calm: 1, follow: 1, vary: 1, wary: 0.15, habit: 0.4,
+    risk: 0.7, restBelow: 0.2, strafe: 1.1, dashIn: 0.1, dashOut: 0.3,
+  } satisfies Partial<AiProfile>)
   /** 1人目がAI。2人目は動きを手で決める */
   const scene = (form: string, foe: string, gap: number, ai = 'standard', seed = 3): { b: Battle; brain: Ai } => {
     const b = duel(d, form, foe)
@@ -174,7 +179,7 @@ describe('敵の考え方', () => {
           last = a
         }
       }
-      expect(fastest, `${me} ${level}`).toBeGreaterThanOrEqual(profile.reaction)
+      expect(fastest, `${me} ${level}`).toBeGreaterThanOrEqual(profile.reflex)
       expect(fastest).toBeLessThan(Infinity)
     }
   })
@@ -285,6 +290,26 @@ describe('敵の考え方', () => {
     }
     expect(times(0)).toBe(1)
     expect(times(1)).toBeGreaterThan(3)
+  })
+  it('攻め続けてくる相手にはよく切り返し、たまに殴ってくるだけの相手には、あまり切り返さない', () => {
+    /** 相手が every ティックに1回だけ通常技を出すとき、10秒で大技を返した回数 */
+    const replies = (every: number, calm: number): number => {
+      let n = 0
+      for (let seed = 0; seed < 30; seed++) {
+        const { b } = scene('test_near', 'test_near', 10)
+        const brain = new Ai({ ...d.ai.standard, counter: 1, calm, bigChance: 0, normalEnergy: 2, hold: 0, dodgeSkill: 0, wary: 0, dashOut: 0 }, seed)
+        for (let t = 0; t < 600; t++) {
+          b.units.forEach((u) => { u.hp = 999; u.energy = 100 })
+          if (t % 70 === 0) place(b, 10)
+          b.step([brain.think(b, b.units[0]), press({ normal: t % every === 0 })])
+          if (startMove(b) === 'slam') n++
+        }
+      }
+      return n / 30
+    }
+    expect(replies(70, 1)).toBeGreaterThan(3)
+    expect(replies(70, 0)).toBeLessThan(replies(70, 1) * 0.25)
+    expect(replies(18, 0)).toBeGreaterThan(3)
   })
   it('殴られた後でも、よけると決めた大技が来ていれば、切り返さずによける', () => {
     const swung = (dodgeSkill: number): number => {
