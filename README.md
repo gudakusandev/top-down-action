@@ -12,4 +12,4 @@ npm run dev
 - 決めたこと: `docs/DECISIONS.md`
 - 調整の記録: `docs/TUNING_LOG.md`
 
-今は第4段階(画風の見本)。
+今は第5段階(16の型と固有の大技)まで。
