@@ -1,8 +1,8 @@
 {
-  "rock": { "name": "岩", "radius": 16, "life": 480, "max": 2, "solid": "all", "stops": "all", "tough": true },
-  "thorns": { "name": "いばら", "radius": 7, "halfLength": 44, "life": 420, "max": 1, "solid": "foe", "stops": "foe", "tough": true },
-  "bush": { "name": "茂み", "radius": 20, "life": 300, "max": 2, "stops": "foe", "slow": 0.65 },
-  "vine": { "name": "つる", "radius": 20, "life": 150, "max": 3, "slow": 0.55, "lasting": true },
-  "flower": { "name": "花", "radius": 9, "life": 170, "max": 2, "shoots": { "move": "petal", "first": 60, "every": 40, "times": 3, "lock": 18 } },
-  "decoy": { "name": "おとり", "radius": 7, "life": 55, "max": 1, "lure": true }
+  "rock": { "name": "岩", "radius": 22, "life": 600, "max": 2, "solid": "all", "stops": "all", "hp": 6, "tough": true },
+  "thorns": { "name": "いばら", "radius": 7, "halfLength": 40, "life": 300, "max": 1, "solid": "foe", "stops": "foe", "hp": 6 },
+  "bush": { "name": "茂み", "radius": 20, "life": 180, "max": 1, "stops": "foe", "slow": 0.65, "hp": 3 },
+  "vine": { "name": "つる", "radius": 20, "life": 120, "max": 2, "slow": 0.55 },
+  "flower": { "name": "花", "radius": 9, "life": 170, "max": 1, "hp": 3, "shoots": { "move": "petal", "first": 50, "every": 30, "times": 3, "lock": 18 } },
+  "decoy": { "name": "おとり", "radius": 7, "life": 30, "max": 1, "lure": true }
 }

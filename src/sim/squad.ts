@@ -44,7 +44,7 @@ export class Swarm {
     if (all.length < 2 || !foe || foe.hp <= 0) return out
     for (const u of all) if (!this.posts.has(u.id)) this.posts.set(u.id, { front: false, since: 0, left: -1, swings: 0, serial: 0, big: -1 })
     this.rotate(b, all, foe)
-    const big = this.pickBig(b, all)
+    const big = this.pickBig(b, all, foe)
     const spots = this.spread(b, all, foe)
     for (const u of all) {
       const p = this.posts.get(u.id)!
@@ -83,14 +83,17 @@ export class Swarm {
     }
   }
 
-  /** 大技を構えてよい1体。誰かが構えている間は、ほかには許さない */
-  private pickBig(b: Battle, all: Unit[]): Unit | null {
+  /** 大技を構えてよい1体。誰かが構えている間と、相手が縛られていて避けられない間は、ほかには許さない */
+  private pickBig(b: Battle, all: Unit[], foe: Unit): Unit | null {
+    if (foe.held > 0) return null
     const busy = all.filter((u) => {
       const a = u.action
       return a.type === 'move' && b.move(a.moveId).kind === 'big' && a.t <= b.move(a.moveId).windup + b.liveTicks(b.move(a.moveId))
     })
     // 体から離れて、まだ当たりうる大技も数える
     const loose = b.blows.filter((w) => w.team === this.team && !w.echo && b.move(w.moveId).kind === 'big').length
+      // 撃ち残しのある花も、1つの大技とみなす
+      + b.things.filter((w) => { const gun = b.spec(w).shoots; return gun && w.team === this.team && w.t < gun.first + gun.every * (gun.times - 1) }).length
     if (busy.length + loose >= b.data.rules.swarm.bigs) return null
     let best: Unit | null = null
     for (const u of all) {

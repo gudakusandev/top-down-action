@@ -20,8 +20,8 @@ export interface ShotShape { type: 'shot'; speed: number; radius: number; range:
 export interface BarShape { type: 'bar'; at: 'target'; minRange?: number; range: number; halfLength: number; halfWidth: number }
 /** 狙った所のまわりに散らばる円。spots は[前, 横]のずれ */
 export interface ClusterShape { type: 'cluster'; at: 'target'; minRange?: number; range: number; radius: number; spots: [number, number][] }
-/** 狙った所を囲む輪。当たる間に、radius から0まで縮む */
-export interface RingShape { type: 'ring'; at: 'target'; minRange?: number; range: number; radius: number; thick: number }
+/** 狙った所を囲む輪。当たる間に、radius から真ん中まで縮む。open(度)は、撃った側に空いた切れ目の、半分の角度 */
+export interface RingShape { type: 'ring'; at: 'target'; minRange?: number; range: number; radius: number; thick: number; open: number }
 /** 当たる所がない。物を置くだけの技。range は、置いた物が届く目安 */
 export interface NoShape { type: 'none'; range: number }
 export type Shape = ArcShape | LineShape | CircleShape | ShotShape | BarShape | ClusterShape | RingShape | NoShape
@@ -49,7 +49,7 @@ export interface Move {
   hitstop: number
   /** 技を出している間の移動の速さ(割合) */
   moveScale: number
-  /** 固有の大技。サブの特性は効かない */
+  /** 固有の大技。サブの特性は効かない。押す距離は、体の大きさによらない */
   unique?: boolean
   path?: Path
   /** 体ごと移る技(behind)が届く距離 */
@@ -60,8 +60,10 @@ export interface Move {
   grow?: 'out'
   /** active をこの数に分け、1つごとに1回当たる */
   times?: number
-  /** 当てた後に、後ろへ跳ぶ */
-  away?: { dist: number; ticks: number }
+  /** behind: 構え始めて at ティック後に消え、ticks の後に相手の背後へ出る。そこから、固まるまでは向きを合わせる */
+  slip?: { at: number; ticks: number }
+  /** 当たり終えて wait ティック立ち止まった後、後ろへ跳ぶ。dist が負なら前へ。その間にひるむか、次の技へ続けば跳ばない */
+  away?: { wait: number; dist: number; ticks: number }
   /** 体から離れ、撃ってからこの長さの後に当たる。撃った側は先に動ける。倒れても止まらない */
   delay?: number
   /** 引き寄せる長さの上限。押す代わりに引く */
@@ -98,14 +100,14 @@ export interface DodgeSpec {
 
 /** サブで決まる特性。固有の大技のほかの技に効く */
 export interface Trait {
-  /** 押し出す距離の倍率 */
-  push?: number
+  /** ひるませたときに、押し出す距離へ足す長さ。飛ぶ技(shot)は弱い */
+  push?: { body: number; shot: number }
   /** 当てた相手の足元に残す物 */
   leave?: string
-  /** 当てると、隙が recovery 倍に縮み、ticks の間だけ歩く速さが speed 倍になる */
+  /** 当てると、隙が recovery 倍に縮み、ticks の間だけ、相手へ寄る速さと横へ動く速さが speed 倍になる */
   quick?: { recovery: number; ticks: number; speed: number }
   /** delay だけ遅れて、同じ技の続きが step だけ遠くに出る */
-  echo?: { delay: number; bigDelay: number; step: number; power: number }
+  echo?: { delay: number; step: number; power: number }
 }
 
 export interface Species { name: string; size: string; radius: number; dodge: DodgeSpec; trait: Trait }
@@ -123,13 +125,13 @@ export interface ThingSpec {
   solid?: 'all' | 'foe'
   /** 飛ぶ技を止める相手 */
   stops?: 'all' | 'foe'
-  /** 上に居る相手の側の、歩く速さの倍率 */
+  /** 上に居る相手の側の、歩く速さの倍率。大きい体ほど効きが弱い */
   slow?: number
-  /** 大技でしか壊れない */
+  /** 丈夫さ。相手の技が触れるたびに rules.wear だけ減る。無ければ壊れない */
+  hp?: number
+  /** 大技でしか傷つかない */
   tough?: boolean
-  /** 壊れない */
-  lasting?: boolean
-  /** ロックしている相手の向きを引きつける */
+  /** 置いた者をロックしている相手の、向きだけを引きつける */
   lure?: boolean
   /** 狙って撃つ。lock は、撃つ何ティック前に向きを固めるか */
   shoots?: { move: string; first: number; every: number; times: number; lock: number }
@@ -151,8 +153,8 @@ export interface Form {
   sub: string
 }
 
-/** 見切り:当たる寸前の回避で気力が戻る。ticks は、回避を始めてから何ティック以内に当たるはずだったか */
-export interface JustDodge { on: boolean; ticks: number; energy: number }
+/** 見切り:当たる寸前の回避で、使った気力のうち refund の割合が戻る。ticks は、回避を始めてから何ティック以内に当たるはずだったか */
+export interface JustDodge { on: boolean; ticks: number; refund: number }
 
 export interface Rules {
   title: string
@@ -165,12 +167,18 @@ export interface Rules {
   /** ロック中の相手から真っすぐ離れるときの速さ(割合)。横移動は1 */
   backpedal: number
   energy: { max: number; start: number; minMult: number; maxMult: number }
-  /** size: 吹き飛ぶ距離に、撃つ側と受ける側の大きさの比の平方根を掛ける。その下限と上限 */
-  stagger: { guardTicks: number; knockDecay: number; size: { min: number; max: number } }
+  /** size: 吹き飛ぶ距離に、撃つ側と受ける側の大きさの比の平方根を掛ける。その下限と上限 / normalKnock: 通常技で押せる距離の上限 */
+  stagger: { guardTicks: number; knockDecay: number; size: { min: number; max: number }; normalKnock: number }
   /** 回避そのものは data/species.json。見切りの決まりは、どの回避でも同じ */
   just: JustDodge
   /** 縛りが解けてから、次に縛られるまでの長さ */
   holdGuard: number
+  /** おとりに引きつけられてから、次に引きつけられるまでの長さ */
+  lureGuard: number
+  /** 場に残った物が、敵の技に触れて傷む量。弾は、1回に撃つ数で分ける */
+  wear: { normal: number; shot: number; big: number }
+  /** 相手が場に居なくなったとき、残した物が残れる長さの上限 */
+  leftover: number
   /** 攻撃範囲を固める直前に、向き直れる量。型の向きを変える速さの、何ティック分か */
   aimTurnTicks: number
   /** ロック切り替えは、まず一番近い敵へ。この間にもう一度押すと、時計回りで次の敵へ移る */
@@ -216,6 +224,10 @@ export interface AiProfile {
   follow: number
   /** 切り返しの出るタイミングの散らばり。0 はいつも最速 */
   vary: number
+  /** 得意な距離に居たがる強さ。固有の大技を見せるため */
+  home: number
+  /** 得意な距離で、大技を出す割合に掛ける数 */
+  show: number
   /** 大技は、よける割合をこれだけ上乗せする */
   wary: number
   /** 相手が大技をくり返すたびに、よける割合へ足す量(15秒で忘れる) */
@@ -316,8 +328,14 @@ export interface Unit {
   /** 縛られている残り。解けた後、次に縛られるまでの残り */
   held: number
   holdGuard: number
+  /** 次におとりに引きつけられるまでの残り */
+  lureGuard: number
   /** 特性で、すばやく歩ける残り */
   rush: number
+  /** 踏ん張って受けた技の番号。同じ技の残りの当たりも、踏ん張ったことになる */
+  soaked: number
+  /** いちばん最近ひるまされた技の番号 */
+  reeled: number
 }
 
 /** 体から離れて、後から当たる攻撃。置いた個体が倒れても残る */
@@ -351,8 +369,15 @@ export interface Thing {
   /** 壁の向き(長い方)。撃つ物は、狙った向き */
   angle: number
   t: number
+  /** 消える時刻(t がここに来たら) */
+  life: number
+  hp: number
   /** 撃つ物の、威力の倍率 */
   mult: number
+  /** 撃つ物が、次の相手が出てくるのを待っている残り */
+  wait: number
+  /** おとりに引きつけられた相手 */
+  prey: number[]
 }
 
 /** 技を出す位置と向き。aimX/aimZ は狙う位置(at: target の形で使う) */

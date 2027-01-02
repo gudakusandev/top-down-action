@@ -32,9 +32,9 @@
   },
   "rootpull": {
     "name": "根がらみ", "kind": "big", "unique": true, "cost": 48, "power": 60,
-    "windup": 50, "active": 5, "recovery": 40, "aimLock": 24,
-    "shape": { "type": "circle", "at": "self", "range": 70, "radius": 116 },
-    "stun": 30, "knock": 0, "pull": 160, "hold": 50, "hitstop": 12, "moveScale": 0.15
+    "windup": 50, "active": 5, "recovery": 28, "aimLock": 24,
+    "shape": { "type": "arc", "inner": 46, "outer": 74, "halfAngle": 180 },
+    "stun": 30, "knock": 0, "pull": 160, "hold": 60, "hitstop": 12, "moveScale": 0.15
   },
   "roll": {
     "name": "ころがり", "kind": "big", "unique": true, "cost": 48, "power": 78,
@@ -45,10 +45,10 @@
   },
   "moonfall": {
     "name": "月落ち", "kind": "big", "unique": true, "cost": 50, "power": 84,
-    "windup": 60, "active": 5, "recovery": 46, "aimLock": 33,
+    "windup": 72, "active": 5, "recovery": 46, "aimLock": 45,
     "path": "leap",
-    "shape": { "type": "circle", "at": "target", "minRange": 0, "range": 164, "radius": 58 },
-    "stun": 30, "knock": 44, "hitstop": 12, "moveScale": 0.15
+    "shape": { "type": "circle", "at": "target", "minRange": 60, "range": 164, "radius": 74 },
+    "stun": 30, "knock": 60, "hitstop": 12, "moveScale": 0.15
   },
   "fend": {
     "name": "つる払い", "kind": "normal", "cost": 9, "power": 5,
@@ -78,14 +78,14 @@
   "hedge": {
     "name": "いばら垣", "kind": "big", "unique": true, "cost": 46, "power": 50,
     "windup": 40, "active": 5, "recovery": 30, "aimLock": 16,
-    "shape": { "type": "bar", "at": "target", "minRange": 20, "range": 106, "halfLength": 44, "halfWidth": 12 },
+    "shape": { "type": "bar", "at": "target", "minRange": 20, "range": 106, "halfLength": 40, "halfWidth": 12 },
     "stun": 28, "knock": 46, "hitstop": 10, "moveScale": 0.2,
     "leave": "thorns"
   },
   "sprout": {
     "name": "一斉の芽", "kind": "big", "unique": true, "cost": 45, "power": 46,
-    "windup": 24, "active": 5, "recovery": 26, "aimLock": 8, "delay": 34,
-    "shape": { "type": "cluster", "at": "target", "minRange": 20, "range": 106, "radius": 17, "spots": [[0, 0], [50, 0], [-50, 0], [0, 50], [0, -50]] },
+    "windup": 24, "active": 5, "recovery": 30, "aimLock": 8, "delay": 36,
+    "shape": { "type": "cluster", "at": "target", "minRange": 20, "range": 106, "radius": 18, "spots": [[0, 0], [44, 44], [44, -44], [-44, 44], [-44, -44]] },
     "stun": 28, "knock": 10, "hitstop": 8, "moveScale": 0.3
   },
   "hook": {
@@ -93,6 +93,7 @@
     "windup": 30, "active": 4, "recovery": 34, "aimLock": 12,
     "shape": { "type": "line", "inner": 0, "outer": 118, "halfWidth": 7 },
     "stun": 44, "knock": 0, "hitstop": 6, "moveScale": 0.2,
+    "away": { "wait": 0, "dist": -70, "ticks": 12 },
     "next": "hookkick"
   },
   "hookkick": {
@@ -112,8 +113,8 @@
   "petal": {
     "name": "花の光", "kind": "normal", "unique": true, "cost": 0, "power": 17,
     "windup": 0, "active": 1, "recovery": 0, "aimLock": 0,
-    "shape": { "type": "shot", "speed": 330, "radius": 5, "range": 230 },
-    "stun": 14, "knock": 10, "hitstop": 4, "moveScale": 0
+    "shape": { "type": "shot", "speed": 240, "radius": 9, "range": 230 },
+    "stun": 6, "knock": 10, "hitstop": 4, "moveScale": 0
   },
   "scratch": {
     "name": "ひっかき", "kind": "normal", "cost": 6, "power": 6.5,
@@ -146,26 +147,26 @@
     "windup": 30, "active": 4, "recovery": 34, "aimLock": 11,
     "dash": { "max": 60, "stopGap": 2 },
     "shape": { "type": "line", "inner": 0, "outer": 30, "halfWidth": 9 },
-    "stun": 26, "knock": 130, "hitstop": 9, "moveScale": 0.2
+    "stun": 26, "knock": 170, "hitstop": 9, "moveScale": 0.2
   },
   "webring": {
     "name": "糸巻き", "kind": "big", "unique": true, "cost": 42, "power": 30,
-    "windup": 42, "active": 3, "recovery": 26, "aimLock": 24,
+    "windup": 46, "active": 3, "recovery": 26, "aimLock": 32,
     "path": "loop", "turns": 1,
-    "shape": { "type": "circle", "at": "target", "minRange": 0, "range": 60, "radius": 36 },
-    "stun": 20, "knock": 0, "hold": 80, "hitstop": 6, "moveScale": 0.3
+    "shape": { "type": "circle", "at": "target", "minRange": 0, "range": 60, "radius": 54 },
+    "stun": 20, "knock": 0, "hold": 40, "hitstop": 6, "moveScale": 0.3
   },
   "wingdance": {
     "name": "羽駆け", "kind": "big", "unique": true, "cost": 42, "power": 7.5,
-    "windup": 24, "active": 40, "recovery": 26, "aimLock": 12, "times": 5,
-    "path": "loop", "turns": 2,
-    "shape": { "type": "circle", "at": "target", "minRange": 0, "range": 60, "radius": 36 },
+    "windup": 24, "active": 25, "recovery": 26, "aimLock": 12, "times": 5,
+    "path": "loop", "turns": 3,
+    "shape": { "type": "circle", "at": "target", "minRange": 0, "range": 60, "radius": 28 },
     "stun": 12, "knock": 0, "hitstop": 2, "moveScale": 0.3
   },
   "foxfire": {
     "name": "おとり火", "kind": "big", "unique": true, "cost": 42, "power": 35,
-    "windup": 34, "active": 3, "recovery": 32, "aimLock": 18,
-    "path": "behind", "range": 80,
+    "windup": 42, "active": 3, "recovery": 30, "aimLock": 18,
+    "path": "behind", "range": 80, "slip": { "at": 8, "ticks": 8 },
     "shape": { "type": "arc", "inner": 0, "outer": 34, "halfAngle": 55 },
     "stun": 24, "knock": 26, "hitstop": 7, "moveScale": 0.3,
     "leave": "decoy"
@@ -191,26 +192,26 @@
   "pillar": {
     "name": "光の柱", "kind": "big", "cost": 45, "power": 52,
     "windup": 40, "active": 6, "recovery": 30, "aimLock": 16,
-    "shape": { "type": "circle", "at": "target", "minRange": 30, "range": 112, "radius": 25 },
+    "shape": { "type": "circle", "at": "target", "minRange": 30, "range": 112, "radius": 22 },
     "stun": 28, "knock": 30, "hitstop": 10, "moveScale": 0.2
   },
   "rockfall": {
     "name": "岩落とし", "kind": "big", "unique": true, "cost": 46, "power": 52,
-    "windup": 44, "active": 6, "recovery": 32, "aimLock": 18,
-    "shape": { "type": "circle", "at": "target", "minRange": 30, "range": 150, "radius": 30 },
-    "stun": 28, "knock": 24, "hitstop": 10, "moveScale": 0.2,
+    "windup": 54, "active": 6, "recovery": 32, "aimLock": 28,
+    "shape": { "type": "circle", "at": "target", "minRange": 30, "range": 150, "radius": 42 },
+    "stun": 28, "knock": 44, "hitstop": 10, "moveScale": 0.2,
     "leave": "rock"
   },
   "moonring": {
     "name": "月の輪", "kind": "big", "unique": true, "cost": 46, "power": 46,
-    "windup": 30, "active": 44, "recovery": 26, "aimLock": 6, "delay": 0,
-    "shape": { "type": "ring", "at": "target", "minRange": 40, "range": 174, "radius": 64, "thick": 12 },
-    "stun": 20, "knock": 0, "hold": 60, "hitstop": 8, "moveScale": 0.2
+    "windup": 34, "active": 40, "recovery": 36, "aimLock": 20, "delay": 0,
+    "shape": { "type": "ring", "at": "target", "minRange": 40, "range": 174, "radius": 80, "thick": 12, "open": 40 },
+    "stun": 20, "knock": 0, "hold": 24, "hitstop": 8, "moveScale": 0.2
   },
   "comet": {
     "name": "流れ星", "kind": "big", "unique": true, "cost": 45, "power": 48,
-    "windup": 44, "active": 4, "recovery": 40, "aimLock": 17,
-    "away": { "dist": 110, "ticks": 16 }, "dash": { "max": 150, "stopGap": 2 },
+    "windup": 44, "active": 4, "recovery": 52, "aimLock": 17,
+    "away": { "wait": 30, "dist": 70, "ticks": 14 }, "dash": { "max": 150, "stopGap": 2 },
     "shape": { "type": "circle", "at": "self", "range": 16, "radius": 30 },
     "stun": 28, "knock": 36, "hitstop": 10, "moveScale": 0.15
   },

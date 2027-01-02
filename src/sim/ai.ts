@@ -4,7 +4,7 @@ import { type Seen, Sight } from './sight.ts'
 import type { Brain, Order } from './squad.ts'
 import { fullPower, gapRange, lateTicks, longestReach, plainBand } from './data.ts'
 import { angleDiff, clamp, makeRng } from './math.ts'
-import { atTarget, contact, distToShape, whole } from './shapes.ts'
+import { atTarget, contact, distToShape, distToWhole } from './shapes.ts'
 
 /**
  * どの型でも同じAI。型の名前は見ず、技のデータ(届く距離、速さ、威力)だけから
@@ -57,6 +57,8 @@ export class Ai implements Brain {
   private rng: () => number
   private sight!: Sight
   private foeId = -1
+  /** 狙っている相手の体の半径 */
+  private size = 0
   private nextLock = 0
   private wantGap = 100
   /** 次に撃てるまでの間に居たい距離。撃ち終わりに半歩下がるため */
@@ -118,6 +120,7 @@ export class Ai implements Brain {
 
     const data = b.data
     const form = b.form(me)
+    this.size = b.form(foe).radius
     const old = this.sight.past(b, foe.id, this.profile.reaction)
     const gap = b.gap(me, foe)
     const ex = me.energy / data.rules.energy.max
@@ -277,24 +280,23 @@ export class Ai implements Brain {
     let soon = Infinity
     let deepest = 0
     let ally = true
-    /** 歩いて出ようとすると、かえって早く触れる範囲(縮む輪)の中か */
-    let caged = false
     for (const v of zones) {
       const { m, owner: o } = v
-      const d = distToShape(whole(v.shape), v.pose, me.x, me.z)
+      const d = distToWhole(v.shape, v.pose, me.x, me.z)
       if (d >= r + 4) continue
       const extra = m.kind === 'big' ? this.profile.wary + this.profile.habit * (this.bigs.filter((w) => w.id === o.id).length - 1) + (this.deadly(b, me, o, m) ? DEADLY : 0) + (b.move(b.currentMoves(me).normal).windup > SLOW ? HELPLESS : 0) : 0
       if (!(v.friend ? this.judge(`a${v.key}`, 0, this.profile.mind) : this.judge(v.key, extra))) continue
       const hit = contact(m, v.shape, v.active, v.pose, me.x, me.z, r)
       const left = v.left + (hit === Infinity ? 0 : hit)
       if (v.left + v.active <= 0 || (hit !== Infinity && left < -v.active / (m.times ?? 1))) continue
-      if (left < soon) { soon = left; caged = v.shape.type === 'ring' && v.left <= 0 }
+      if (left < soon) soon = left
       deepest = Math.max(deepest, r + 4 - d)
       if (!v.friend) ally = false
     }
     if (deepest > 0) {
       const speed = (b.form(me).stats.speed / 60) * b.footing(me)
-      const free = (x: number, z: number): number => Math.min(...zones.map((v) => distToShape(whole(v.shape), v.pose, x, z)))
+      // 縮み始めた輪は、外へは歩いて抜けられない。切れ目から出る
+      const free = (x: number, z: number): number => Math.min(...zones.map((v) => v.shape.type === 'ring' && v.left <= 0 && Math.hypot(x - v.pose.aimX, z - v.pose.aimZ) > v.shape.radius - r ? 0 : distToWhole(v.shape, v.pose, x, z)))
       const dir = this.exitDir(b, me, free, r)
       const walk = (deepest + dir.need) / speed
       if (!ally && walk > soon && this.dodgeAt < 0 && canDodge) {
@@ -303,7 +305,7 @@ export class Ai implements Brain {
         this.dodgeAt = b.tick + Math.max(0, soon - EARLY)
         this.leap = { x: way.x, z: way.z, again: (spec.chain ?? 1) > 1 && way.need > spec.distance && me.energy >= spec.cost * 2 }
       }
-      this.evade = { x: caged ? 0 : dir.x, z: caged ? 0 : dir.z, until: b.tick + 6 }
+      this.evade = { x: dir.x, z: dir.z, until: b.tick + 6 }
     }
     // 飛んでくる技
     for (const s of b.shots) {
@@ -366,7 +368,7 @@ export class Ai implements Brain {
     let v = 0
     const add = (id: string, weight: number): void => {
       const m = data.moves[id]
-      const g = gapRange(m, form.radius)
+      const g = gapRange(m, form.radius, this.size)
       if (gap < g.min || gap > g.max) return
       const cycle = (m.windup + (m.delay === undefined ? m.active : 1) + m.recovery) / 60
       v += (weight * fullPower(data, m) * form.stats.power * hitRate(m, gap)) / cycle
@@ -386,7 +388,8 @@ export class Ai implements Brain {
     for (let g = 0; g <= reach - 6; g += 6) {
       const mine = this.resting ? 0 : this.value(data, form, g, me.energy)
       const theirs = this.value(data, foeForm, g, foeEnergy)
-      const score = mine - (this.resting ? 1.5 : risk) * theirs - Math.abs(g - now) * 0.02
+      const home = !this.resting && plainBand(form, g) === form.best ? this.profile.home : 0
+      const score = mine + home - (this.resting ? 1.5 : risk) * theirs - Math.abs(g - now) * 0.02
       if (score > top) { top = score; best = g }
     }
     return best
@@ -570,7 +573,7 @@ export class Ai implements Brain {
   private shut(b: Battle, me: Unit, foe: Unit): boolean {
     for (const w of b.things) {
       const p = b.spec(w)
-      if (!p.tough || !(p.stops === 'all' || (p.stops === 'foe' && w.team !== me.team))) continue
+      if (!(p.tough || p.hp === undefined) || !(p.stops === 'all' || (p.stops === 'foe' && w.team !== me.team))) continue
       for (let i = 1; i < 12; i++) if (b.toThing(w, me.x + ((foe.x - me.x) * i) / 12, me.z + ((foe.z - me.z) * i) / 12) < 3) return true
     }
     return false
@@ -601,7 +604,7 @@ export class Ai implements Brain {
     // 当たる瞬間に相手がどこに居るかを、少し前の歩き方から見込む
     const away = this.recede(b, me, foe)
     const inside = (m: Move, slack: number): boolean => {
-      const g = gapRange(m, r)
+      const g = gapRange(m, r, this.size)
       const then = Math.max(0, gap + away * (m.windup + lateTicks(m, gap)))
       if (!atTarget(m.shape)) return then >= g.min && then <= g.max - slack
       // 相手の足元に出す技は、範囲が固まる時の位置をねらう。近すぎるとねらいが奥へずれるが、円に入れば当たる
@@ -623,7 +626,8 @@ export class Ai implements Brain {
       if (sure && me.energy >= m.cost && this.linger(b, me, need)) return
       // まとめて巻き込めるなら、積極的に出す
       const many = this.catches(b, me, m)
-      if (me.energy >= m.cost && (sure || !this.back && (many > 1 || inside(m, 6)) && this.rng() < (open ? Math.min(1, this.profile.bigChance * 1.6) : this.profile.bigChance * 0.5) * Math.max(1, many ** 2))) {
+      const chance = this.profile.bigChance * (me.band === b.form(me).best ? this.profile.show : 1)
+      if (me.energy >= m.cost && (sure || !this.back && (many > 1 || inside(m, 6)) && this.rng() < (open ? Math.min(1, chance * 1.6) : chance * 0.5) * Math.max(1, many ** 2))) {
         out.big = true
         this.back = false
         this.chaseFrom = -1

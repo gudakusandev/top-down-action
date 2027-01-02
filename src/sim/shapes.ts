@@ -61,8 +61,16 @@ export function distToShape(shape: Shape, pose: Pose, x: number, z: number): num
       for (const [f, w] of shape.spots) best = Math.min(best, Math.hypot(x - pose.aimX - c * f + s * w, z - pose.aimZ - s * f - c * w))
       return Math.max(0, best - shape.radius)
     }
-    case 'ring':
-      return Math.max(0, Math.abs(Math.hypot(x - pose.aimX, z - pose.aimZ) - shape.radius) - shape.thick / 2)
+    case 'ring': {
+      const ax = x - pose.aimX
+      const az = z - pose.aimZ
+      const half = ((180 - shape.open) * Math.PI) / 180
+      const a = angleDiff(pose.facing, Math.atan2(az, ax))
+      if (Math.abs(a) <= half) return Math.max(0, Math.abs(Math.hypot(ax, az) - shape.radius) - shape.thick / 2)
+      // 切れ目の中では、近い方の端まで
+      const e = pose.facing + Math.sign(a) * half
+      return Math.max(0, Math.hypot(ax - Math.cos(e) * shape.radius, az - Math.sin(e) * shape.radius) - shape.thick / 2)
+    }
     case 'shot': {
       // 飛ぶ技の通り道。AIの予測用
       const f = rx * c + rz * s
@@ -86,23 +94,24 @@ export function live(m: Move, shape: Shape, p: number, radius: number): Shape {
   return shape
 }
 
-/** 描いた範囲の全体。輪は、縮む前の円の中すべてが危ない */
-export function whole(shape: Shape): Shape {
-  return shape.type === 'ring' ? { type: 'circle', at: 'target', radius: shape.radius + shape.thick / 2 } : shape
+/** その場所が、描いた範囲の全体からどれだけ離れているか。輪は、切れ目の側を除いて、中がすべて危ない */
+export function distToWhole(shape: Shape, pose: Pose, x: number, z: number): number {
+  if (shape.type !== 'ring') return distToShape(shape, pose, x, z)
+  const arc: Shape = { type: 'arc', inner: 0, outer: shape.radius + shape.thick / 2, halfAngle: 180 - shape.open }
+  return distToShape(arc, { ...pose, x: pose.aimX, z: pose.aimZ, radius: 0 }, x, z)
 }
 
-/** その場所に居続けると、当たり始めてから何ティック後に触れるか。触れなければ Infinity */
+/** 当たる所が、当たる間に動いていく技か */
+export const sweeps = (m: Move, shape: Shape): boolean => shape.type === 'ring' || (shape.type === 'line' && (m.grow !== undefined || m.path === 'roll'))
+
+/**
+ * その場所に居続けると、当たり始めてから何ティック後に触れるか。触れなければ Infinity。
+ * 危険色が塗り終わる時と、AIがよける時は、どちらもこれで決める
+ */
 export function contact(m: Move, shape: Shape, active: number, pose: Pose, x: number, z: number, radius: number): number {
-  if (distToShape(whole(shape), pose, x, z) > radius) return Infinity
-  if (shape.type === 'ring') {
-    const d = Math.hypot(x - pose.aimX, z - pose.aimZ) + radius + shape.thick / 2
-    return active * Math.max(0, Math.min(1, (shape.radius - d) / (shape.radius - CORE)))
-  }
-  if (shape.type === 'line' && (m.grow || m.path === 'roll')) {
-    const f = (x - pose.x) * Math.cos(pose.facing) + (z - pose.z) * Math.sin(pose.facing)
-    return active * Math.max(0, Math.min(1, (f - radius - pose.radius - shape.inner) / Math.max(1, shape.outer - shape.inner)))
-  }
-  return 0
+  if (!sweeps(m, shape)) return distToShape(shape, pose, x, z) <= radius ? 0 : Infinity
+  for (let i = 1; i <= active; i++) if (distToShape(live(m, shape, i / active, pose.radius), pose, x, z) <= radius) return i - 1
+  return Infinity
 }
 
 /** 特性「伸ばす」で、少し遅れて出る続き。形を1段遠くへずらす */

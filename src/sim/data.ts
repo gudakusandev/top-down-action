@@ -24,15 +24,15 @@ export function complete(data: GameData): GameData {
   return data
 }
 
-/** 動かない相手に当たる距離の範囲(縁から縁)。撃つ側の体の半径だけに依存する部分も含む */
-export function gapRange(move: Move, selfRadius: number): { min: number; max: number } {
+/** 動かない相手に当たる距離の範囲(縁から縁)。根もとが空いた技は、相手の体が大きいほど近くでも触れる */
+export function gapRange(move: Move, selfRadius: number, targetRadius = 0): { min: number; max: number } {
   const dash = move.dash?.max ?? 0
   const s = move.shape
   if (move.path === 'behind') return { min: 0, max: move.range ?? 0 }
   switch (s.type) {
     case 'arc':
     case 'line':
-      return { min: s.inner, max: s.outer + dash }
+      return { min: Math.max(0, s.inner - targetRadius * 2), max: s.outer + dash }
     case 'circle':
       if (s.at === 'target') return { min: s.minRange ?? 0, max: s.range ?? 0 }
       return { min: 0, max: s.radius - selfRadius + dash }
@@ -97,6 +97,16 @@ export function plainBand(form: Form, gap: number): Band {
   return gap <= form.bands.near ? 'near' : gap <= form.bands.mid ? 'mid' : 'far'
 }
 
+/** 縛りが解けてから、次の大技が当たるまでに、最低これだけは動ける(ティック) */
+const FREE = 18
+
+/** 縛れる長さの上限。当てた側が動けるようになって、すぐに自分の大技を出しても、避ける間が残る長さ */
+export function fairHold(data: GameData, form: Form, m: Move): number {
+  const after = m.recovery + (m.delay === undefined ? m.active : 1) - lateTicks(m, 0)
+  const next = Math.min(...BANDS.map((b) => form.moves[b].big).filter((id) => id !== null).map((id) => data.moves[id].windup))
+  return after + next - FREE
+}
+
 /** データの書き間違いを見つける。問題がなければ空 */
 export function checkData(data: GameData): string[] {
   const out: string[] = []
@@ -105,11 +115,15 @@ export function checkData(data: GameData): string[] {
     if (m.leave && !data.things[m.leave]) out.push(`${id}: 物 ${m.leave} がない`)
     if (m.times && m.active % m.times !== 0) out.push(`${id}: 当たる長さが、回数で割り切れない`)
     if (m.path === 'roll' && m.shape.type !== 'line') out.push(`${id}: 転がる技は直線だけ`)
+    if ((m.path === 'behind') !== (m.slip !== undefined)) out.push(`${id}: 背後へ回る技には slip が要る`)
+    if (m.slip && m.slip.at + m.slip.ticks > m.windup - m.aimLock) out.push(`${id}: 背後に出る前に、範囲が固まる`)
+    if (m.away && m.away.wait + m.away.ticks > m.recovery) out.push(`${id}: 後ろへ跳び終わる前に、動けるようになる`)
     if ((m.path === 'leap' || m.path === 'loop') && !(m.shape.type === 'circle' && m.shape.at === 'target')) out.push(`${id}: ${m.path} は、狙う位置の円だけ`)
   }
   for (const [id, s] of Object.entries(data.species)) {
     for (const k of [s.dodge.leave, s.trait.leave]) if (k && !data.things[k]) out.push(`${id}: 物 ${k} がない`)
     if (s.dodge.invuln > s.dodge.ticks) out.push(`${id}: 回避より、当たらない間の方が長い`)
+    if (s.dodge.invuln <= data.rules.just.ticks) out.push(`${id}: 見切れるのに、当たってしまう間がある`)
   }
   for (const [id, t] of Object.entries(data.things)) if (t.shoots && !data.moves[t.shoots.move]) out.push(`${id}: 技 ${t.shoots.move} がない`)
   for (const [id, f] of Object.entries(data.forms)) {
@@ -129,6 +143,7 @@ export function checkData(data: GameData): string[] {
         const g = data.moves[slot.big]
         if (!g) { out.push(`${id}: 技 ${slot.big} がない`); continue }
         if (g.kind !== 'big') out.push(`${id}: ${slot.big} は大技ではない`)
+        if (g.hold && g.hold > fairHold(data, f, g)) out.push(`${id}: ${g.name} の縛りが長く、次の大技を避けられない`)
       }
     }
   }

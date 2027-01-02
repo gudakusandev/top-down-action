@@ -1,8 +1,8 @@
 {
   "stone": {
     "name": "石", "size": "huge", "radius": 42,
-    "dodge": { "kind": "brace", "cost": 24, "ticks": 26, "invuln": 8, "recovery": 6, "distance": 0, "guard": 0.35 },
-    "trait": { "push": 1.9 }
+    "dodge": { "kind": "brace", "cost": 24, "ticks": 26, "invuln": 9, "recovery": 6, "distance": 0, "guard": 0.35 },
+    "trait": { "push": { "body": 24, "shot": 8 } }
   },
   "grass": {
     "name": "草", "size": "medium", "radius": 14,
@@ -11,12 +11,12 @@
   },
   "bug": {
     "name": "虫", "size": "small", "radius": 7,
-    "dodge": { "kind": "step", "cost": 14, "ticks": 9, "invuln": 7, "recovery": 8, "distance": 44, "chain": 2, "tired": 16 },
-    "trait": { "quick": { "recovery": 0.45, "ticks": 26, "speed": 1.5 } }
+    "dodge": { "kind": "step", "cost": 14, "ticks": 12, "invuln": 9, "recovery": 6, "distance": 42, "chain": 2, "tired": 14 },
+    "trait": { "quick": { "recovery": 0.45, "ticks": 45, "speed": 1.7 } }
   },
   "moon": {
     "name": "月", "size": "medium", "radius": 14,
     "dodge": { "kind": "blink", "cost": 28, "ticks": 14, "invuln": 14, "recovery": 12, "distance": 88 },
-    "trait": { "echo": { "delay": 14, "bigDelay": 24, "step": 35, "power": 0.6 } }
+    "trait": { "echo": { "delay": 24, "step": 35, "power": 0.6 } }
   }
 }
